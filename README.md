@@ -1,0 +1,49 @@
+# Rudiment
+
+iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
+
+## 기능
+
+- **루디먼트 라이브러리**: PAS 국제 표준 40개 루디먼트 + 워밍업 / 악센트 연습 10개. 이름이나 스티킹(`RLRR`)으로 검색, 즐겨찾기
+- **스티킹 표기**: 박 단위로 화면 폭에 맞춰 줄바꿈, 재생 중 현재 음 하이라이트, 악센트 · 플램 · 드래그 · 버즈 표기
+- **샘플 단위로 정확한 오디오 엔진**: `AVAudioSourceNode` 기반 자체 시퀀서. 드럼 가이드 소리(좌우 패닝)와 메트로놈(4종) 지원
+- **템포**: 20–240 BPM, ±1 / ±5, TAP 템포, 루디먼트별 최근 · 최고 BPM 기억
+- **연습 모드**
+  - 좌우 전환(왼손 리드), 자동 좌우 전환(N회마다)
+  - 손 모드: 오른손 / 왼손 소리만 들려주기
+  - 가속(스피드 빌더): 목표까지 / 왕복 / 자유
+  - 랜덤 루디먼트: 분류 선택, N회마다 변경, 다음 루디먼트 미리 표시
+  - 카운트인, 8분음표 서브디비전 클릭, 첫 박 악센트
+- **나만의 루디먼트 에디터**: 8분 · 셋잇단 · 16분 · 6잇단 · 32분 그리드. 기본 루디먼트를 복사해서 수정할 수도 있음
+- **기록**: 오늘 / 연속 일수 / 전체 연습 시간, 최근 7일 차트, 루디먼트별 시간과 최고 BPM
+- **세션**: 연습 중 화면 켜두기, 자세 알림, 백그라운드 재생
+- **iPad**: `NavigationSplitView` 2단 레이아웃, 큰 표기와 컨트롤, 모든 방향, 멀티태스킹, 하드웨어 키보드 단축키
+  - Space: 재생 / 정지
+  - ⌘↑ / ⌘↓: 템포 ±1 (⇧ 추가 시 ±5)
+  - ⌘T: 탭 템포
+  - ⌘F: 좌우 전환
+
+## 빌드
+
+`Rudiment.xcodeproj`를 열고 `Rudiment` 스킴을 실행하세요. 테스트는 `RudimentTests`에 있습니다.
+실기기에서 실행하려면 Signing & Capabilities에서 Team을 지정해야 합니다.
+
+## 구조
+
+```
+Rudiment/
+  App/RudimentApp.swift          앱 진입점, 루트 SplitView
+  Model/Rudiment.swift           Stroke · Rudiment 모델, 패턴 표기 파서
+  Model/RudimentLibrary.swift    내장 루디먼트 정의
+  Model/PracticeSettings.swift   연습 설정(UserDefaults)
+  Model/UserLibrary.swift        사용자 루디먼트 · 기록(JSON, Application Support)
+  Model/PracticeController.swift UI ↔ 오디오 엔진 연결
+  Model/RudimentEditorModel.swift 에디터 그리드 모델
+  Audio/SequencerCore.swift      순수 Swift 시퀀서 / 믹서 (오프라인 테스트 가능)
+  Audio/SoundBank.swift          스네어 · 메트로놈 소리 합성 (오디오 에셋 없음)
+  Audio/PracticeEngine.swift     AVAudioEngine 래퍼
+  Views/                         SwiftUI 화면
+```
+
+내장 패턴 표기법(`RudimentLibrary`): 토큰은 공백으로 구분합니다. `R` / `L`은 손, `.`은 쉼표, `>`는 악센트, 앞에 붙는 `f` / `d`는 플램 / 드래그, 뒤에 붙는 `z`는 버즈, `*n`은 음 길이(n단위)입니다.
+예: 16분음표 단위의 `"fR> L R R fL> R L L"`는 Flam Paradiddle입니다.

@@ -1,0 +1,414 @@
+import SwiftUI
+
+struct PracticeView: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(UserLibrary.self) private var library
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Binding var sheet: SheetKind?
+    @State private var showOptions = false
+
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+
+    var body: some View {
+        Group {
+            if let rudiment = controller.activeRudiment {
+                content(rudiment)
+            } else {
+                ContentUnavailableView("루디먼트를 선택하세요", systemImage: "music.note.list",
+                                       description: Text("왼쪽 목록에서 연습할 루디먼트를 고르세요."))
+            }
+        }
+        .sheet(isPresented: $showOptions) {
+            SettingsView(practiceOnly: true)
+        }
+    }
+
+    private func content(_ rudiment: Rudiment) -> some View {
+        ScrollView {
+            VStack(spacing: isRegular ? 24 : 16) {
+                header(rudiment)
+                notationCard(rudiment)
+                if isRegular {
+                    HStack(alignment: .top, spacing: 24) {
+                        TempoPanel(large: true)
+                            .frame(maxWidth: .infinity)
+                        QuickOptionsPanel(showOptions: $showOptions)
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    TempoPanel(large: false)
+                    QuickOptionsPanel(showOptions: $showOptions)
+                }
+            }
+            .padding(isRegular ? 28 : 16)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) {
+            TransportBar(large: isRegular)
+        }
+        .overlay(alignment: .top) {
+            if controller.showPostureReminder {
+                postureBanner
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: controller.showPostureReminder)
+        .navigationTitle(rudiment.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    library.toggleFavorite(rudiment.id)
+                } label: {
+                    let favorite = library.stats(for: rudiment.id).favorite
+                    Label("즐겨찾기", systemImage: favorite ? "star.fill" : "star")
+                }
+                Button {
+                    showOptions = true
+                } label: {
+                    Label("연습 옵션", systemImage: "slider.horizontal.3")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
+    }
+
+    private func header(_ rudiment: Rudiment) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Label(rudiment.category.title, systemImage: rudiment.category.symbol)
+                if let number = rudiment.number {
+                    Text("PAS #\(number)")
+                }
+                Text("\(rudiment.beats)박 반복")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            Text(rudiment.name)
+                .font(isRegular ? .largeTitle.bold() : .title2.bold())
+                .multilineTextAlignment(.center)
+
+            if controller.settings.random.enabled {
+                HStack(spacing: 6) {
+                    Image(systemName: "shuffle")
+                    if let next = controller.nextRudiment, controller.isPlaying {
+                        Text("다음: \(next.name)")
+                    } else {
+                        Text("랜덤 모드 · \(controller.settings.random.everyCycles)회마다 변경")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.tint)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func notationCard(_ rudiment: Rudiment) -> some View {
+        let playback = controller.playback
+        let bar = playback.bar
+        let isThisRudiment = bar?.rudimentID == rudiment.id && bar?.isCountIn == false
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                if controller.flipped {
+                    Label("왼손 리드", systemImage: "arrow.left.arrow.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Hand.left.color)
+                }
+                if controller.settings.handMode != .both {
+                    Label(controller.settings.handMode.title, systemImage: "hand.raised")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if controller.isPlaying {
+                    Text("반복 \(playback.cycle + 1)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            NotationView(rudiment: rudiment,
+                         flipped: controller.flipped,
+                         playheadTick: isThisRudiment ? playback.tick : nil,
+                         blinkBeats: controller.settings.visualBlink,
+                         large: isRegular)
+        }
+        .padding(isRegular ? 24 : 16)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+        .overlay {
+            if let bar, bar.isCountIn {
+                let remaining = bar.ticks / Timing.ticksPerBeat - Int(playback.tick) / Timing.ticksPerBeat
+                Text("\(remaining)")
+                    .font(.system(size: isRegular ? 120 : 80, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.tint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.snappy, value: remaining)
+            }
+        }
+    }
+
+    private var postureBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "figure.stand")
+                .font(.title2)
+            VStack(alignment: .leading) {
+                Text("자세를 확인하세요").font(.headline)
+                Text("어깨 힘을 빼고, 손목과 스틱 높이를 점검하세요.").font(.caption)
+            }
+            Spacer()
+            Button("확인") { controller.dismissPostureReminder() }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding()
+    }
+}
+
+// MARK: - Tempo
+
+struct TempoPanel: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(UserLibrary.self) private var library
+    var large: Bool
+
+    var body: some View {
+        @Bindable var controller = controller
+        VStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(controller.bpm)")
+                    .font(.system(size: large ? 88 : 64, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText(value: Double(controller.bpm)))
+                    .animation(.snappy, value: controller.bpm)
+                Text("BPM")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+
+            HStack(spacing: 10) {
+                nudge(-5)
+                nudge(-1)
+                Button {
+                    controller.tapTempo()
+                } label: {
+                    Text("TAP")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: large ? 52 : 44)
+                }
+                .buttonStyle(.bordered)
+                .keyboardShortcut("t", modifiers: .command)
+                nudge(1)
+                nudge(5)
+            }
+
+            Slider(value: Binding(get: { Double(controller.bpm) }, set: { controller.bpm = Int($0.rounded()) }),
+                   in: SequencerCore.minBPM...SequencerCore.maxBPM, step: 1) {
+                Text("템포")
+            } minimumValueLabel: {
+                Text("\(Int(SequencerCore.minBPM))").font(.caption2)
+            } maximumValueLabel: {
+                Text("\(Int(SequencerCore.maxBPM))").font(.caption2)
+            }
+
+            if let rudiment = controller.selectedRudiment {
+                let stats = library.stats(for: rudiment.id)
+                HStack {
+                    statPill("기본", value: rudiment.defaultTempo) { controller.resetToDefaultTempo() }
+                    if let last = stats.lastBPM {
+                        statPill("최근", value: last) { controller.bpm = last }
+                    }
+                    if let best = stats.bestBPM {
+                        statPill("최고", value: best) { controller.bpm = best }
+                    }
+                }
+            }
+
+            if controller.settings.accel.enabled {
+                let accel = controller.settings.accel
+                Label {
+                    Text(accel.mode == .free
+                         ? "가속: \(accel.startBPM)부터 \(accel.everyCycles)회마다 +\(accel.stepBPM)"
+                         : "가속: \(accel.startBPM) → \(accel.targetBPM) · \(accel.everyCycles)회마다 ±\(accel.stepBPM)")
+                } icon: {
+                    Image(systemName: "speedometer")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.tint)
+            }
+        }
+        .padding(large ? 24 : 16)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func nudge(_ delta: Int) -> some View {
+        Button {
+            controller.nudgeTempo(delta)
+        } label: {
+            Text(delta > 0 ? "+\(delta)" : "\(delta)")
+                .font(.headline.monospacedDigit())
+                .frame(maxWidth: .infinity, minHeight: large ? 52 : 44)
+        }
+        .buttonStyle(.bordered)
+        .buttonRepeatBehavior(.enabled)
+        .modifier(TempoShortcut(delta: delta))
+    }
+
+    private func statPill(_ title: String, value: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 0) {
+                Text("\(value)").font(.subheadline.monospacedDigit().weight(.semibold))
+                Text(title).font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(.secondary)
+    }
+}
+
+private struct TempoShortcut: ViewModifier {
+    let delta: Int
+
+    func body(content: Content) -> some View {
+        switch delta {
+        case 1: content.keyboardShortcut(.upArrow, modifiers: .command)
+        case -1: content.keyboardShortcut(.downArrow, modifiers: .command)
+        case 5: content.keyboardShortcut(.upArrow, modifiers: [.command, .shift])
+        case -5: content.keyboardShortcut(.downArrow, modifiers: [.command, .shift])
+        default: content
+        }
+    }
+}
+
+// MARK: - Quick options
+
+struct QuickOptionsPanel: View {
+    @Environment(PracticeController.self) private var controller
+    @Binding var showOptions: Bool
+
+    var body: some View {
+        @Bindable var controller = controller
+        VStack(spacing: 12) {
+            Picker("손", selection: $controller.settings.handMode) {
+                ForEach(HandMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                toggleTile("메트로놈", systemImage: "metronome", isOn: $controller.settings.metronomeOn)
+                toggleTile("드럼 소리", systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
+                toggleTile("가속 모드", systemImage: "speedometer", isOn: $controller.settings.accel.enabled)
+                toggleTile("랜덤", systemImage: "shuffle", isOn: $controller.settings.random.enabled)
+                toggleTile("자동 좌우 전환", systemImage: "arrow.left.arrow.right.circle",
+                           isOn: Binding(get: { controller.settings.autoFlipEvery > 0 },
+                                         set: { controller.settings.autoFlipEvery = $0 ? 4 : 0 }))
+                toggleTile("카운트인", systemImage: "4.circle",
+                           isOn: Binding(get: { controller.settings.countInBeats > 0 },
+                                         set: { controller.settings.countInBeats = $0 ? 4 : 0 }))
+            }
+
+            Button {
+                showOptions = true
+            } label: {
+                Label("모든 연습 옵션", systemImage: "slider.horizontal.3")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(16)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func toggleTile(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(.bordered)
+        .tint(isOn.wrappedValue ? .accentColor : .secondary)
+        .accessibilityValue(isOn.wrappedValue ? "켜짐" : "꺼짐")
+    }
+}
+
+// MARK: - Transport
+
+struct TransportBar: View {
+    @Environment(PracticeController.self) private var controller
+    var large: Bool
+
+    var body: some View {
+        @Bindable var controller = controller
+        HStack(spacing: large ? 24 : 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(formatClock(controller.sessionSeconds))
+                    .font(.headline.monospacedDigit())
+                Text("이번 세션")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 80, alignment: .leading)
+
+            Spacer()
+
+            Button {
+                controller.flipped.toggle()
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 48, height: 48)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .tint(controller.flipped ? Hand.left.color : .secondary)
+            .accessibilityLabel(controller.flipped ? "왼손 리드" : "오른손 리드")
+            .keyboardShortcut("f", modifiers: .command)
+
+            Button {
+                controller.togglePlay()
+            } label: {
+                Image(systemName: controller.isPlaying ? "stop.fill" : "play.fill")
+                    .font(.system(size: large ? 34 : 28, weight: .bold))
+                    .frame(width: large ? 84 : 68, height: large ? 84 : 68)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(controller.isPlaying ? "정지" : "재생")
+            .keyboardShortcut(.space, modifiers: [])
+
+            Button {
+                controller.settings.metronomeOn.toggle()
+            } label: {
+                Image(systemName: controller.settings.metronomeOn ? "metronome.fill" : "metronome")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 48, height: 48)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .tint(controller.settings.metronomeOn ? .accentColor : .secondary)
+            .accessibilityLabel("메트로놈")
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(Int(controller.playback.bpm > 0 && controller.isPlaying ? controller.playback.bpm : Double(controller.bpm)))")
+                    .font(.headline.monospacedDigit())
+                Text("재생 BPM")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 80, alignment: .trailing)
+        }
+        .padding(.horizontal, large ? 32 : 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+}

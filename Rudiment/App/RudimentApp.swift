@@ -1,0 +1,62 @@
+import SwiftUI
+
+@main
+struct RudimentApp: App {
+    @State private var library: UserLibrary
+    @State private var controller: PracticeController
+
+    init() {
+        let library = UserLibrary()
+        _library = State(initialValue: library)
+        _controller = State(initialValue: PracticeController(library: library))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environment(library)
+                .environment(controller)
+        }
+    }
+}
+
+enum SheetKind: Identifiable {
+    case settings
+    case stats
+    case legend
+    case editor(Rudiment?)
+
+    var id: String {
+        switch self {
+        case .settings: "settings"
+        case .stats: "stats"
+        case .legend: "legend"
+        case .editor(let rudiment): "editor-\(rudiment?.id ?? "new")"
+        }
+    }
+}
+
+struct ContentView: View {
+    @Environment(PracticeController.self) private var controller
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
+    @State private var preferredColumn = NavigationSplitViewColumn.sidebar
+    @State private var sheet: SheetKind?
+
+    var body: some View {
+        @Bindable var controller = controller
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $preferredColumn) {
+            LibraryView(selection: $controller.selectedID, sheet: $sheet)
+                .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
+        } detail: {
+            PracticeView(sheet: $sheet)
+        }
+        .sheet(item: $sheet) { kind in
+            switch kind {
+            case .settings: SettingsView()
+            case .stats: StatsView()
+            case .legend: NavigationStack { LegendView() }
+            case .editor(let rudiment): RudimentEditorView(original: rudiment)
+            }
+        }
+    }
+}

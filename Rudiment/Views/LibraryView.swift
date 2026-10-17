@@ -1,0 +1,187 @@
+import SwiftUI
+
+struct LibraryView: View {
+    @Environment(UserLibrary.self) private var library
+    @Environment(PracticeController.self) private var controller
+    @Binding var selection: String?
+    @Binding var sheet: SheetKind?
+    @State private var query = ""
+    @State private var pendingDelete: Rudiment?
+
+    private var filtered: [Rudiment] {
+        let all = library.allRudiments
+        guard !query.isEmpty else { return all }
+        return all.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.number.map { String($0) == query } == true
+                || $0.stickingText.replacingOccurrences(of: " ", with: "")
+                    .localizedCaseInsensitiveContains(query.replacingOccurrences(of: " ", with: ""))
+        }
+    }
+
+    var body: some View {
+        let rudiments = filtered
+        let favorites = rudiments.filter { library.stats(for: $0.id).favorite }
+        List(selection: $selection) {
+            if query.isEmpty {
+                summarySection
+            }
+            if !favorites.isEmpty {
+                Section("즐겨찾기") {
+                    ForEach(favorites) { row($0) }
+                }
+            }
+            ForEach(RudimentCategory.allCases) { category in
+                let items = rudiments.filter { $0.category == category }
+                if !items.isEmpty || (category == .custom && query.isEmpty) {
+                    Section {
+                        ForEach(items) { row($0) }
+                        if category == .custom && query.isEmpty {
+                            Button {
+                                sheet = .editor(nil)
+                            } label: {
+                                Label("새 루디먼트 만들기", systemImage: "plus.circle")
+                            }
+                        }
+                    } header: {
+                        Label(category.title, systemImage: category.symbol)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $query, prompt: "이름 또는 스티킹 (예: RLRR)")
+        .navigationTitle("루디먼트")
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    sheet = .editor(nil)
+                } label: {
+                    Label("새 루디먼트", systemImage: "square.and.pencil")
+                }
+                Menu {
+                    Button { sheet = .stats } label: { Label("연습 기록", systemImage: "chart.bar") }
+                    Button { sheet = .legend } label: { Label("기호 설명", systemImage: "questionmark.circle") }
+                    Button { sheet = .settings } label: { Label("설정", systemImage: "gearshape") }
+                } label: {
+                    Label("더 보기", systemImage: "ellipsis.circle")
+                }
+            }
+        }
+        .confirmationDialog("이 루디먼트를 삭제할까요?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+        ), presenting: pendingDelete) { rudiment in
+            Button("삭제", role: .destructive) {
+                if selection == rudiment.id { selection = RudimentLibrary.all.first?.id }
+                library.deleteCustom(id: rudiment.id)
+            }
+        }
+    }
+
+    private var summarySection: some View {
+        Section {
+            HStack(spacing: 16) {
+                summaryItem(title: "오늘", value: formatDuration(library.todaySeconds))
+                Divider()
+                summaryItem(title: "연속", value: "\(library.streakDays)일")
+                Divider()
+                summaryItem(title: "전체", value: formatDuration(library.totalSeconds))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+            .onTapGesture { sheet = .stats }
+        }
+    }
+
+    private func summaryItem(title: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline.monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func row(_ rudiment: Rudiment) -> some View {
+        let stats = library.stats(for: rudiment.id)
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(rudiment.displayName)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text(rudiment.stickingText)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if let best = stats.bestBPM {
+                Text("\(best)")
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.tint.opacity(0.15), in: Capsule())
+                    .accessibilityLabel("최고 \(best) BPM")
+            }
+            if stats.favorite {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow)
+                    .imageScale(.small)
+            }
+        }
+        .tag(Optional(rudiment.id))
+        .contextMenu {
+            Button {
+                library.toggleFavorite(rudiment.id)
+            } label: {
+                Label(stats.favorite ? "즐겨찾기 해제" : "즐겨찾기", systemImage: stats.favorite ? "star.slash" : "star")
+            }
+            Button {
+                sheet = .editor(copyForEditing(rudiment))
+            } label: {
+                Label(rudiment.category == .custom ? "편집" : "복사해서 편집", systemImage: "pencil")
+            }
+            if rudiment.category == .custom {
+                Button(role: .destructive) {
+                    pendingDelete = rudiment
+                } label: {
+                    Label("삭제", systemImage: "trash")
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                library.toggleFavorite(rudiment.id)
+            } label: {
+                Label("즐겨찾기", systemImage: stats.favorite ? "star.slash" : "star")
+            }
+            .tint(.yellow)
+        }
+    }
+
+    /// Built-in rudiments are copied into a new custom rudiment; custom ones are edited in place.
+    private func copyForEditing(_ rudiment: Rudiment) -> Rudiment {
+        guard rudiment.category != .custom else { return rudiment }
+        var copy = rudiment
+        copy.id = "custom.\(UUID().uuidString)"
+        copy.number = nil
+        copy.name = rudiment.name + " (사본)"
+        copy.category = .custom
+        copy.subdivision = RudimentEditorModel.bestSubdivision(for: rudiment.strokes)
+        return copy
+    }
+}
+
+func formatDuration(_ seconds: Double) -> String {
+    let total = Int(seconds)
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    if hours > 0 { return "\(hours)시간 \(minutes)분" }
+    if minutes > 0 { return "\(minutes)분" }
+    return "\(total % 60)초"
+}
+
+func formatClock(_ seconds: Double) -> String {
+    let total = Int(seconds)
+    return String(format: "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+}
