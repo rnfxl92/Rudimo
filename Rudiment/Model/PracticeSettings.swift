@@ -114,6 +114,48 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     }
 }
 
+extension AccelSettings {
+    private enum CodingKeys: String, CodingKey {
+        case enabled, mode, startBPM, targetBPM, stepBPM, everyCycles
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? enabled
+        mode = (try? c.decodeIfPresent(AccelMode.self, forKey: .mode)) ?? mode
+        startBPM = (try? c.decodeIfPresent(Int.self, forKey: .startBPM)) ?? startBPM
+        targetBPM = (try? c.decodeIfPresent(Int.self, forKey: .targetBPM)) ?? targetBPM
+        stepBPM = (try? c.decodeIfPresent(Int.self, forKey: .stepBPM)) ?? stepBPM
+        everyCycles = (try? c.decodeIfPresent(Int.self, forKey: .everyCycles)) ?? everyCycles
+    }
+}
+
+extension RandomSettings {
+    private enum CodingKeys: String, CodingKey {
+        case enabled, categories, everyCycles
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? enabled
+        // Decode categories one by one so an unknown category doesn't discard the whole set.
+        if var list = try? c.nestedUnkeyedContainer(forKey: .categories) {
+            var decoded: Set<RudimentCategory> = []
+            while !list.isAtEnd {
+                if let category = try? list.decode(RudimentCategory.self) {
+                    decoded.insert(category)
+                } else {
+                    _ = try? list.decode(String.self)
+                }
+            }
+            categories = decoded
+        }
+        everyCycles = (try? c.decodeIfPresent(Int.self, forKey: .everyCycles)) ?? everyCycles
+    }
+}
+
 extension PracticeSettings {
     private enum CodingKeys: String, CodingKey {
         case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, accentFirstBeat

@@ -50,6 +50,12 @@ struct ContentView: View {
         } detail: {
             PracticeView(sheet: $sheet)
         }
+        .alert("오디오 오류", isPresented: Binding(get: { controller.audioError != nil },
+                                              set: { if !$0 { controller.audioError = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: {
+            Text(controller.audioError ?? "")
+        }
         .sheet(item: $sheet) { kind in
             switch kind {
             case .settings: SettingsView()

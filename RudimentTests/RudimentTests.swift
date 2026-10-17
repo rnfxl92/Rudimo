@@ -240,7 +240,7 @@ final class GrooveTests: XCTestCase {
 
 final class ScoreKeeperTests: XCTestCase {
     private func note(_ seconds: Double, _ hand: Hand) -> ExpectedNote {
-        ExpectedNote(time: Int64(seconds * 1000), hand: hand, accent: false, rudimentID: "x", strokeIndex: 0, cycle: 0)
+        ExpectedNote(time: Int64(seconds * 1000), hand: hand, accent: false, strokeIndex: 0, cycle: 0)
     }
 
     func testGradesByTimingAndHand() throws {
@@ -253,7 +253,8 @@ final class ScoreKeeperTests: XCTestCase {
         let missed = keeper.expire(before: 10_000)
         XCTAssertEqual(missed.map(\.grade), [.miss])
         XCTAssertEqual(keeper.judged, 4)
-        XCTAssertEqual(keeper.accuracy, (1 + 0.7 + 0.1 + 0) / 4, accuracy: 1e-9)
+        // The stray tap after the run started counts as a failed attempt.
+        XCTAssertEqual(keeper.accuracy, (1 + 0.7 + 0.1 + 0) / 5, accuracy: 1e-9)
         XCTAssertEqual(keeper.maxCombo, 2)
         XCTAssertEqual(keeper.combo, 0)
     }
@@ -293,6 +294,7 @@ final class ChallengeEngineTests: XCTestCase {
         core.bpm = 120
         core.countInBeats = 4
         core.stopAfterCycles = 3
+        core.logExpected = true
         core.start()
         var expected: [ExpectedNote] = []
         var left = [Float](repeating: 0, count: 512)
@@ -327,9 +329,9 @@ final class ChallengeEngineTests: XCTestCase {
                 core.render(frames: 256, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: 100)
             }
         }
-        // At the render moment sample 0 - 256 - 480 is heard; 0.5 s later 24000 samples more.
+        // Host 100 is when sample 0 reaches the hardware; route latency (480) delays it further.
         let latency = Double(Int64(SequencerCore.latencySeconds * rate))
-        XCTAssertEqual(core.musicalSample(atHostSeconds: 100.5), -256 - 480 + 24_000 - latency, accuracy: 1e-6)
+        XCTAssertEqual(core.musicalSample(atHostSeconds: 100.5), 24_000 - 480 - latency, accuracy: 1e-6)
     }
 }
 
@@ -350,5 +352,165 @@ final class SettingsCompatibilityTests: XCTestCase {
         settings.inputOffsetMs = 45
         let decoded = try JSONDecoder().decode(PracticeSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(decoded, settings)
+    }
+}
+
+final class ReviewRegressionTests: XCTestCase {
+    func testMashingBothPadsCannotReachFullAccuracy() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        let notes = (0..<8).map { i in
+            ExpectedNote(time: Int64(1000 + i * 500), hand: i.isMultiple(of: 2) ? .right : .left,
+                         accent: false, strokeIndex: i, cycle: 0)
+        }
+        keeper.add(notes)
+        for note in notes {
+            _ = keeper.tap(hand: .left, at: Double(note.time))
+            _ = keeper.tap(hand: .right, at: Double(note.time))
+        }
+        XCTAssertLessThan(keeper.accuracy, ScoreKeeper.ladderPassAccuracy)
+    }
+
+    func testCountInTapsAreNotPenalized() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([ExpectedNote(time: 5000, hand: .right, accent: false, strokeIndex: 0, cycle: 0)])
+        XCTAssertNil(keeper.tap(hand: .right, at: 1000))
+        XCTAssertEqual(keeper.tap(hand: .right, at: 5000)?.grade, .perfect)
+        XCTAssertEqual(keeper.accuracy, 1)
+    }
+
+    func testExpectedNotesAreNotLoggedOutsideGames() throws {
+        let rate = 48_000.0
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.patterns = [SequencerPattern(try XCTUnwrap(RudimentLibrary.all.first))]
+        core.countInBeats = 0
+        core.start()
+        var left = [Float](repeating: 0, count: 48_000)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                core.render(frames: 48_000, left: l.baseAddress!, right: r.baseAddress!)
+            }
+        }
+        XCTAssertTrue(core.drainExpected().isEmpty)
+        XCTAssertLessThanOrEqual(left.map(abs).max() ?? 0, 1)
+    }
+
+    func testSoftLimiterIsTransparentThenBounded() {
+        XCTAssertEqual(SequencerCore.softLimit(0.3), 0.3)
+        XCTAssertEqual(SequencerCore.softLimit(-0.4), -0.4)
+        XCTAssertLessThan(SequencerCore.softLimit(5), 1)
+        XCTAssertGreaterThan(SequencerCore.softLimit(-5), -1)
+    }
+
+    func testNestedSettingsDecodePartially() throws {
+        let json = #"{"accel":{"enabled":true,"startBPM":70},"random":{"categories":["rolls","unknown"]}}"#
+        let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(json.utf8))
+        XCTAssertTrue(settings.accel.enabled)
+        XCTAssertEqual(settings.accel.startBPM, 70)
+        XCTAssertEqual(settings.accel.targetBPM, AccelSettings().targetBPM)
+        XCTAssertEqual(settings.random.categories, [.rolls])
+        XCTAssertEqual(settings.random.everyCycles, RandomSettings().everyCycles)
+    }
+}
+
+final class RealtimeBridgeTests: XCTestCase {
+    private let rate = 48_000.0
+
+    private func makeBridge() -> RealtimeBridge {
+        RealtimeBridge(core: SequencerCore(sampleRate: rate,
+                                           samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click)))
+    }
+
+    private func render(_ bridge: RealtimeBridge, buffers: Int, frames: Int = 512, host: Double? = nil) {
+        var left = [Float](repeating: 0, count: frames)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                for i in 0..<buffers {
+                    bridge.render(frames: frames, left: l.baseAddress!, right: r.baseAddress!,
+                                  hostSeconds: host.map { $0 + Double(i * frames) / rate })
+                }
+            }
+        }
+    }
+
+    func testCommandsReachTheAudioThreadAndStateComesBack() throws {
+        let bridge = makeBridge()
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 16 })
+        bridge.send(.setPatterns([SequencerPattern(rudiment)], index: 0, generation: 7, refreshRandom: false))
+        bridge.send(.setConfig(SequencerConfig(countInBeats: 0, logExpected: true)))
+        bridge.send(.setBPM(120))
+        bridge.send(.start(seed: nil))
+        render(bridge, buffers: 200)  // ~2.1 s
+        let snapshot = bridge.publishedState().snapshot(atHostSeconds: nil)
+        XCTAssertTrue(snapshot.isRunning)
+        XCTAssertEqual(snapshot.run, 1)
+        XCTAssertEqual(snapshot.generation, 7)
+        XCTAssertEqual(snapshot.patternIndex, 0)
+        XCTAssertEqual(snapshot.bpm, 120)
+        let notes = bridge.drainExpected()
+        XCTAssertGreaterThanOrEqual(notes.count, 16)
+        XCTAssertTrue(notes.allSatisfy { $0.run == 1 })
+
+        bridge.send(.stop)
+        render(bridge, buffers: 1)
+        XCTAssertFalse(bridge.publishedState().isRunning)
+    }
+
+    func testReplacedValuesAreReturnedForReleaseOffTheAudioThread() throws {
+        let bridge = makeBridge()
+        let a = SequencerPattern(try XCTUnwrap(RudimentLibrary.all.first))
+        let b = SequencerPattern(try XCTUnwrap(RudimentLibrary.all.last))
+        bridge.send(.setPatterns([a], index: 0, generation: 1, refreshRandom: false))
+        render(bridge, buffers: 1)
+        bridge.send(.setPatterns([b], index: 0, generation: 2, refreshRandom: false))
+        render(bridge, buffers: 2)   // Second render hands the garbage back to the mailbox.
+        // Without a leak, the next send collects it; the bridge keeps working.
+        bridge.send(.setBPM(90))
+        render(bridge, buffers: 1)
+        XCTAssertEqual(bridge.publishedState().generation, 2)
+        XCTAssertEqual(bridge.publishedState().bpm, 90)
+    }
+
+    func testSteadyStateRenderingDoesNotGrowTheHeap() throws {
+        let bridge = makeBridge()
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 40 }) // drags: many events
+        bridge.send(.setPatterns([SequencerPattern(rudiment)], index: 0, generation: 1, refreshRandom: false))
+        var mix = MixSettings()
+        mix.groove = .funk
+        mix.subdivisionClicks = true
+        bridge.send(.setMix(mix, mix.groove.groove))
+        bridge.send(.setConfig(SequencerConfig(autoFlipEvery: 1, randomEvery: 0, countInBeats: 0, logExpected: true)))
+        bridge.send(.setBPM(240))
+        bridge.send(.start(seed: 1))
+        render(bridge, buffers: 400, host: 10)     // warm up and fill the expected-note buffers
+        var before = malloc_statistics_t()
+        malloc_zone_statistics(nil, &before)
+        render(bridge, buffers: 2_000, host: 20)   // ~21 s of dense audio
+        var after = malloc_statistics_t()
+        malloc_zone_statistics(nil, &after)
+        XCTAssertLessThanOrEqual(after.blocks_in_use, before.blocks_in_use)
+        XCTAssertLessThanOrEqual(after.size_in_use, before.size_in_use)
+    }
+
+    func testRenderNeverWaitsForTheMainThread() throws {
+        let bridge = makeBridge()
+        bridge.send(.setPatterns([SequencerPattern(try XCTUnwrap(RudimentLibrary.all.first))], index: 0,
+                                 generation: 1, refreshRandom: false))
+        bridge.send(.setConfig(SequencerConfig(countInBeats: 0)))
+        bridge.send(.start(seed: nil))
+        render(bridge, buffers: 1)
+        // Hold the mailbox lock from another thread while rendering: render must still return promptly.
+        let holding = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            _ = bridge.drainExpected()  // warm-up, takes and releases the lock
+            bridge.holdLockForTesting { holding.signal(); release.wait() }
+        }
+        holding.wait()
+        let start = Date()
+        render(bridge, buffers: 50)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+        release.signal()
     }
 }

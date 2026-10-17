@@ -78,6 +78,7 @@ struct RudimentEditorView: View {
                         let rudiment = model.makeRudiment()
                         library.saveCustom(rudiment)
                         controller.selectedID = rudiment.id
+                        controller.rudimentDidChange(id: rudiment.id)
                         dismiss()
                     }
                     .disabled(!model.hasNotes)

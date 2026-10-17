@@ -47,7 +47,8 @@ Rudiment/
   Model/RudimentEditorModel.swift 에디터 그리드 모델
   Model/ScoreKeeper.swift        챌린지 판정 · 점수
   Audio/Groove.swift             반주 그루브 정의
-  Audio/SequencerCore.swift      순수 Swift 시퀀서 / 믹서 (오프라인 테스트 가능)
+  Audio/SequencerCore.swift      순수 Swift 시퀀서 / 믹서 (오프라인 테스트 가능, 렌더 중 할당 없음)
+  Audio/RealtimeBridge.swift     메인 ↔ 오디오 스레드 메시지 교환 (오디오 스레드는 잠금을 기다리지 않음)
   Audio/SoundBank.swift          스네어 · 메트로놈 소리 합성 (오디오 에셋 없음)
   Audio/PracticeEngine.swift     AVAudioEngine 래퍼
   Views/                         SwiftUI 화면

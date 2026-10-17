@@ -45,11 +45,18 @@ final class UserLibrary {
 
     init(fileURL: URL? = UserLibrary.defaultURL) {
         self.fileURL = fileURL
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
+        do {
+            let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
             customRudiments = snapshot.customRudiments
             stats = snapshot.stats
             dailySeconds = snapshot.dailySeconds
+        } catch {
+            // Never overwrite data we could not read: keep a copy before the next save replaces it.
+            let stamp = Int(Date().timeIntervalSince1970)
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("userdata.unreadable-\(stamp).json")
+            try? FileManager.default.copyItem(at: fileURL, to: backup)
         }
     }
 

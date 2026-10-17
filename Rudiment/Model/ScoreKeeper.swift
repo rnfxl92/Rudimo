@@ -54,13 +54,19 @@ struct ScoreKeeper {
     private(set) var judged = 0
     private(set) var points = 0.0
     private(set) var strayTaps = 0
+    /// Stray taps made after the run began; they count against accuracy so mashing can't pass.
+    private(set) var penalizedStrays = 0
+    private var firstNoteTime: Int64?
     private(set) var offsetsMs: [Double] = []
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
     }
 
-    var accuracy: Double { judged > 0 ? points / Double(judged) : 0 }
+    var accuracy: Double {
+        let attempts = judged + penalizedStrays
+        return attempts > 0 ? points / Double(attempts) : 0
+    }
 
     var stars: Int { Self.stars(for: accuracy) }
 
@@ -79,6 +85,9 @@ struct ScoreKeeper {
     mutating func add(_ notes: [ExpectedNote]) {
         pending.append(contentsOf: notes)
         pending.sort { $0.time < $1.time }
+        if let first = notes.map(\.time).min() {
+            firstNoteTime = min(firstNoteTime ?? first, first)
+        }
     }
 
     /// Judges a tap. Returns nil for a stray tap that is not close to any expected note.
@@ -87,7 +96,11 @@ struct ScoreKeeper {
         let candidates = pending.indices.filter { abs(Double(pending[$0].time) - sample) <= window }
         guard !candidates.isEmpty else {
             strayTaps += 1
-            combo = 0
+            // Taps during the count-in are free; extra taps once notes are due cost accuracy.
+            if let first = firstNoteTime, sample >= Double(first) - window {
+                penalizedStrays += 1
+                combo = 0
+            }
             return nil
         }
         func distance(_ i: Int) -> Double { abs(Double(pending[i].time) - sample) }

@@ -40,10 +40,12 @@ struct PracticeView: View {
                 }
                 notationCard(rudiment)
                 if inChallenge {
-                    TapPads(height: isRegular ? 260 : 190)
-                    Text(isRegular ? "패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요" : "왼쪽은 왼손, 오른쪽은 오른손")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if isRegular {
+                        TapPads(height: 260)
+                        Text("패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 } else if isRegular {
                     HStack(alignment: .top, spacing: 24) {
                         TempoPanel(large: true)
@@ -64,9 +66,17 @@ struct PracticeView: View {
             .frame(maxWidth: 1100)
             .frame(maxWidth: .infinity)
         }
-        .scrollDisabled(inChallenge && !isRegular)
         .safeAreaInset(edge: .bottom) {
-            TransportBar(large: isRegular)
+            VStack(spacing: 0) {
+                // On compact widths the pads stay pinned above the transport so they can't scroll away.
+                if inChallenge && !isRegular {
+                    TapPads(height: 170)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                }
+                TransportBar(large: isRegular)
+            }
         }
         .focusable(inChallenge)
         .focused($keyboardFocus)
@@ -142,7 +152,7 @@ struct PracticeView: View {
     private func notationCard(_ rudiment: Rudiment) -> some View {
         let playback = controller.playback
         let bar = playback.bar
-        let isThisRudiment = bar?.rudimentID == rudiment.id && bar?.isCountIn == false
+        let isThisRudiment = playback.rudimentID == rudiment.id && bar != nil && bar?.isCountIn == false
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 if controller.flipped {
