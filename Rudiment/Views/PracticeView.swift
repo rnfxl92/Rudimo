@@ -6,8 +6,10 @@ struct PracticeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var sheet: SheetKind?
     @State private var showOptions = false
+    @FocusState private var keyboardFocus: Bool
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
+    private var inChallenge: Bool { controller.gameMode == .challenge }
 
     var body: some View {
         Group {
@@ -21,14 +23,28 @@ struct PracticeView: View {
         .sheet(isPresented: $showOptions) {
             SettingsView(practiceOnly: true)
         }
+        .sheet(isPresented: Binding(get: { controller.challengeResult != nil },
+                                    set: { if !$0 { controller.challengeResult = nil } })) {
+            if let outcome = controller.challengeResult {
+                ChallengeResultView(outcome: outcome)
+            }
+        }
     }
 
     private func content(_ rudiment: Rudiment) -> some View {
         ScrollView {
             VStack(spacing: isRegular ? 24 : 16) {
                 header(rudiment)
+                if inChallenge {
+                    GameHUDView(rudiment: rudiment, large: isRegular)
+                }
                 notationCard(rudiment)
-                if isRegular {
+                if inChallenge {
+                    TapPads(height: isRegular ? 260 : 190)
+                    Text(isRegular ? "패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요" : "왼쪽은 왼손, 오른쪽은 오른손")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if isRegular {
                     HStack(alignment: .top, spacing: 24) {
                         TempoPanel(large: true)
                             .frame(maxWidth: .infinity)
@@ -36,17 +52,34 @@ struct PracticeView: View {
                             .frame(maxWidth: .infinity)
                     }
                 } else {
+                    ChallengeCard(rudiment: rudiment)
                     TempoPanel(large: false)
                     QuickOptionsPanel(showOptions: $showOptions)
+                }
+                if isRegular && !inChallenge {
+                    ChallengeCard(rudiment: rudiment)
                 }
             }
             .padding(isRegular ? 28 : 16)
             .frame(maxWidth: 1100)
             .frame(maxWidth: .infinity)
         }
+        .scrollDisabled(inChallenge && !isRegular)
         .safeAreaInset(edge: .bottom) {
             TransportBar(large: isRegular)
         }
+        .focusable(inChallenge)
+        .focused($keyboardFocus)
+        .focusEffectDisabled()
+        .onKeyPress(phases: .down) { press in
+            guard inChallenge else { return .ignored }
+            switch press.characters.lowercased() {
+            case "f", "d": controller.padTap(.left); return .handled
+            case "j", "k": controller.padTap(.right); return .handled
+            default: return .ignored
+            }
+        }
+        .onChange(of: inChallenge) { keyboardFocus = inChallenge }
         .overlay(alignment: .top) {
             if controller.showPostureReminder {
                 postureBanner
@@ -299,6 +332,16 @@ struct QuickOptionsPanel: View {
             }
             .pickerStyle(.segmented)
 
+            HStack {
+                Label("반주", systemImage: "music.note.house")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Picker("반주", selection: $controller.settings.groove) {
+                    ForEach(GrooveStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+            }
+
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
                 toggleTile("메트로놈", systemImage: "metronome", isOn: $controller.settings.metronomeOn)
                 toggleTile("드럼 소리", systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
@@ -335,6 +378,62 @@ struct QuickOptionsPanel: View {
         .buttonStyle(.bordered)
         .tint(isOn.wrappedValue ? .accentColor : .secondary)
         .accessibilityValue(isOn.wrappedValue ? "켜짐" : "꺼짐")
+    }
+}
+
+// MARK: - Challenge entry
+
+struct ChallengeCard: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(UserLibrary.self) private var library
+    let rudiment: Rudiment
+
+    var body: some View {
+        let stats = library.stats(for: rudiment.id)
+        let ladder = controller.ladderTarget(for: rudiment)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("챌린지", systemImage: "gamecontroller.fill")
+                    .font(.headline)
+                Spacer()
+                StarsView(stars: stats.bestStars ?? 0, size: 16)
+            }
+            HStack(spacing: 16) {
+                record("최고 점수", stats.bestScore.map(String.init) ?? "–")
+                record("최고 정확도", stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                record("클리어 BPM", stats.ladderBPM.map(String.init) ?? "–")
+            }
+            HStack(spacing: 10) {
+                Button {
+                    controller.startChallenge(bpm: ladder)
+                } label: {
+                    Label("사다리 \(ladder) BPM", systemImage: "stairs")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                Button {
+                    controller.startChallenge()
+                } label: {
+                    Text("지금 템포 (\(controller.bpm))")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .controlSize(.large)
+            Text("\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 90% 이상이면 다음 템포가 열려요.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func record(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.subheadline.monospacedDigit().weight(.semibold))
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

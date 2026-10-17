@@ -2,12 +2,20 @@ import Foundation
 
 enum SoundID: Int, CaseIterable, Sendable {
     case snareRight, snareLeft, buzzRight, buzzLeft, metronome, metronomeAccent, metronomeSub
+    case kick, hatClosed, hatOpen, clap
+
+    /// Bass notes follow the fixed sounds: index `bassBase + semitone` (semitones above E1).
+    static let bassBase = allCases.count
+
+    static func bass(_ semitone: Int) -> Int {
+        bassBase + min(Groove.bassRange.upperBound, max(Groove.bassRange.lowerBound, semitone))
+    }
 }
 
 /// Procedurally synthesized one-shot samples (mono, Float), so the app ships without audio assets.
 enum SoundBank {
     static func makeSamples(sampleRate: Double, metronome: MetronomeSound) -> [[Float]] {
-        var samples = Array(repeating: [Float](), count: SoundID.allCases.count)
+        var samples = Array(repeating: [Float](), count: SoundID.bassBase + Groove.bassRange.count)
         samples[SoundID.snareRight.rawValue] = snare(sampleRate: sampleRate, seed: 0x1234_5678, pitch: 190)
         samples[SoundID.snareLeft.rawValue] = snare(sampleRate: sampleRate, seed: 0x8765_4321, pitch: 182)
         samples[SoundID.buzzRight.rawValue] = buzz(sampleRate: sampleRate, seed: 0x0BAD_F00D)
@@ -16,6 +24,13 @@ enum SoundBank {
         samples[SoundID.metronome.rawValue] = metro.normal
         samples[SoundID.metronomeAccent.rawValue] = metro.accent
         samples[SoundID.metronomeSub.rawValue] = metro.sub
+        samples[SoundID.kick.rawValue] = kick(sampleRate: sampleRate)
+        samples[SoundID.hatClosed.rawValue] = hat(sampleRate, decay: 0.018, seed: 21)
+        samples[SoundID.hatOpen.rawValue] = hat(sampleRate, decay: 0.12, seed: 23)
+        samples[SoundID.clap.rawValue] = clap(sampleRate: sampleRate)
+        for semitone in Groove.bassRange {
+            samples[SoundID.bass(semitone)] = bass(sampleRate: sampleRate, semitone: semitone)
+        }
         return samples
     }
 
@@ -92,6 +107,60 @@ enum SoundBank {
             out[i] = lowpass * Float(env)
         }
         return normalized(out, peak: 0.8)
+    }
+
+    private static func kick(sampleRate sr: Double) -> [Float] {
+        let count = Int(0.35 * sr)
+        var out = [Float](repeating: 0, count: count)
+        var phase = 0.0
+        for i in 0..<count {
+            let t = Double(i) / sr
+            let freq = 48 + 90 * exp(-t / 0.03)
+            phase += 2 * .pi * freq / sr
+            let body = sin(phase) * exp(-t / 0.16)
+            let click = sin(2 * .pi * 1800 * t) * exp(-t / 0.002) * 0.3
+            out[i] = Float(tanh(1.6 * (body + click)))
+        }
+        return normalized(out, peak: 0.95)
+    }
+
+    /// Hand-clap: a few short noise bursts followed by a short tail.
+    private static func clap(sampleRate sr: Double) -> [Float] {
+        let count = Int(0.22 * sr)
+        var out = [Float](repeating: 0, count: count)
+        var noise = Noise(state: 0xC1A9)
+        var previous: Float = 0
+        var band: Float = 0
+        for i in 0..<count {
+            let t = Double(i) / sr
+            let n = noise.next()
+            let high = n - previous
+            previous = n
+            band += 0.35 * (high - band)
+            var env = 0.0
+            for burst in [0.0, 0.011, 0.022] where t >= burst {
+                env = max(env, exp(-(t - burst) / 0.006))
+            }
+            if t >= 0.03 { env = max(env, 0.6 * exp(-(t - 0.03) / 0.07)) }
+            out[i] = band * Float(env)
+        }
+        return normalized(out, peak: 0.8)
+    }
+
+    /// Plucked electric-bass-like tone.
+    private static func bass(sampleRate sr: Double, semitone: Int) -> [Float] {
+        let freq = 41.203 * pow(2, Double(semitone) / 12)
+        let count = Int(0.7 * sr)
+        var out = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            let t = Double(i) / sr
+            let w = 2 * .pi * freq * t
+            let brightness = exp(-t / 0.08)
+            let v = sin(w) + 0.5 * brightness * sin(2 * w) + 0.25 * brightness * sin(3 * w)
+            let env = min(1, t / 0.004) * exp(-t / 0.35)
+            out[i] = Float(tanh(1.3 * v) * env)
+        }
+        return normalized(out, peak: 0.85)
     }
 
     private static func tone(_ sr: Double, freqs: [Double], decay: Double, length: Double, attack: Double = 0.0005) -> [Float] {

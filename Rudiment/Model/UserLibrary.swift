@@ -7,6 +7,24 @@ struct RudimentStats: Codable, Equatable {
     var practiceSeconds: Double = 0
     var favorite = false
     var lastPracticed: Date?
+    // Challenge (rhythm game) records
+    var bestStars: Int?
+    var bestAccuracy: Double?
+    var bestScore: Int?
+    /// Highest BPM cleared with the ladder accuracy.
+    var ladderBPM: Int?
+}
+
+struct ChallengeOutcome: Equatable {
+    var bpm: Int
+    var accuracy: Double
+    var stars: Int
+    var score: Int
+    var maxCombo: Int
+    var counts: [Grade: Int]
+    var newBestStars = false
+    var newBestScore = false
+    var clearedLadder = false
 }
 
 /// User-owned data: custom rudiments, per-rudiment stats and practice time. Stored as JSON.
@@ -89,6 +107,28 @@ final class UserLibrary {
         dailySeconds[Self.dayKey(Date()), default: 0] += seconds
         save()
     }
+
+    /// Stores a finished challenge and flags which records it broke.
+    func recordChallenge(rudimentID: String, outcome: inout ChallengeOutcome) {
+        var entry = stats[rudimentID, default: RudimentStats()]
+        if outcome.stars > (entry.bestStars ?? 0) {
+            entry.bestStars = outcome.stars
+            outcome.newBestStars = true
+        }
+        if outcome.score > (entry.bestScore ?? 0) {
+            entry.bestScore = outcome.score
+            outcome.newBestScore = true
+        }
+        entry.bestAccuracy = max(entry.bestAccuracy ?? 0, outcome.accuracy)
+        if outcome.accuracy >= ScoreKeeper.ladderPassAccuracy, outcome.bpm > (entry.ladderBPM ?? 0) {
+            entry.ladderBPM = outcome.bpm
+            outcome.clearedLadder = true
+        }
+        stats[rudimentID] = entry
+        save()
+    }
+
+    var totalStars: Int { stats.values.reduce(0) { $0 + ($1.bestStars ?? 0) } }
 
     func saveCustom(_ rudiment: Rudiment) {
         if let index = customRudiments.firstIndex(where: { $0.id == rudiment.id }) {

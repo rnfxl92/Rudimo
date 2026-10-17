@@ -20,6 +20,8 @@ struct MixSettings: Sendable, Equatable {
     var accentFirstBeat = true
     var subdivisionClicks = false
     var handMode: HandMode = .both
+    var groove: GrooveStyle = .off
+    var backingVolume: Float = 0.7
 
     init() {}
 
@@ -31,7 +33,19 @@ struct MixSettings: Sendable, Equatable {
         accentFirstBeat = settings.accentFirstBeat
         subdivisionClicks = settings.subdivisionClicks
         handMode = settings.handMode
+        groove = settings.groove
+        backingVolume = Float(settings.backingVolume)
     }
+}
+
+/// A stroke the player is expected to play, in musical sample time (what is heard, before latency).
+struct ExpectedNote: Sendable, Equatable {
+    var time: Int64
+    var hand: Hand
+    var accent: Bool
+    var rudimentID: String
+    var strokeIndex: Int
+    var cycle: Int
 }
 
 /// One generated cycle of the pattern (or the count-in), in absolute sample time.
@@ -56,6 +70,8 @@ struct PlaybackSnapshot: Sendable, Equatable {
     var rudimentID: String?
     var nextRudimentID: String?
     var cycle = 0
+    /// True once a cycle-limited run has played its last cycle to the end.
+    var finished = false
 }
 
 /// Sample-accurate sequencer and mixer. Pure Swift (no AVFoundation) so it can be tested offline.
@@ -64,9 +80,20 @@ struct PlaybackSnapshot: Sendable, Equatable {
 struct SequencerCore {
     struct Trigger {
         var time: Int64
-        var sound: SoundID
+        var sound: Int
         var gain: Float
         var pan: Float
+
+        init(time: Int64, sound: Int, gain: Float, pan: Float) {
+            self.time = time
+            self.sound = sound
+            self.gain = gain
+            self.pan = pan
+        }
+
+        init(time: Int64, sound: SoundID, gain: Float, pan: Float) {
+            self.init(time: time, sound: sound.rawValue, gain: gain, pan: pan)
+        }
     }
 
     struct Voice {
@@ -98,6 +125,8 @@ struct SequencerCore {
     var randomEvery = 0
     var countInBeats = 4
     var outputLatencySamples = 0
+    /// Stop generating after this many cycles (0 = play until stopped).
+    var stopAfterCycles = 0
 
     private(set) var isRunning = false
     private(set) var now: Int64 = 0
@@ -117,12 +146,19 @@ struct SequencerCore {
     private var voices = [Voice](repeating: Voice(), count: 64)
     private var history: [BarInfo] = []
     private var rngState: UInt64 = 0x9E37_79B9_7F4A_7C15
+    private var beatCounter = 0
+    private var expectedLog: [ExpectedNote] = []
+    private var generationFinished = false
+    private var finishSample: Int64 = .max
+    private var renderHostSeconds: Double?
+    private var renderStartSample: Int64 = 0
 
     init(sampleRate: Double, samples: [[Float]]) {
         self.sampleRate = sampleRate
         self.samples = samples
         queue.reserveCapacity(1024)
         history.reserveCapacity(8)
+        expectedLog.reserveCapacity(512)
     }
 
     private var latencySamples: Int64 { Int64(Self.latencySeconds * sampleRate) }
@@ -139,6 +175,10 @@ struct SequencerCore {
         cyclesSinceFlip = 0
         cyclesSinceTempo = 0
         cycle = 0
+        beatCounter = 0
+        generationFinished = false
+        finishSample = .max
+        expectedLog.removeAll(keepingCapacity: true)
         history.removeAll(keepingCapacity: true)
         queue.removeAll(keepingCapacity: true)
         queueHead = 0
@@ -156,7 +196,24 @@ struct SequencerCore {
         queue.removeAll(keepingCapacity: true)
         queueHead = 0
         history.removeAll(keepingCapacity: true)
+        expectedLog.removeAll(keepingCapacity: true)
         for i in voices.indices { voices[i].active = false }
+    }
+
+    /// Returns and clears the strokes generated since the last call.
+    mutating func drainExpected() -> [ExpectedNote] {
+        defer { expectedLog.removeAll(keepingCapacity: true) }
+        return expectedLog
+    }
+
+    /// Converts a host clock time (seconds, same base as `CACurrentMediaTime` / `UITouch.timestamp`)
+    /// to the musical sample being heard at that moment.
+    func musicalSample(atHostSeconds host: Double) -> Double {
+        guard let renderHost = renderHostSeconds else {
+            return Double(now - Int64(lastBufferFrames) - Int64(outputLatencySamples) - latencySamples)
+        }
+        let heardAtRender = Double(renderStartSample - Int64(lastBufferFrames) - Int64(outputLatencySamples))
+        return heardAtRender + (host - renderHost) * sampleRate - Double(latencySamples)
     }
 
     /// Re-picks the upcoming random rudiment (e.g. after the pool changed).
@@ -166,7 +223,10 @@ struct SequencerCore {
 
     // MARK: Rendering
 
-    mutating func render(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {
+    mutating func render(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
+                         hostSeconds: Double? = nil) {
+        renderHostSeconds = hostSeconds
+        renderStartSample = now
         for i in 0..<frames {
             left[i] = 0
             right[i] = 0
@@ -176,7 +236,7 @@ struct SequencerCore {
         if isRunning {
             let horizon = Double(end + latencySamples) + 0.05 * sampleRate
             var generated = 0
-            while nextBarStart < horizon && generated < 16 {
+            while !generationFinished && nextBarStart < horizon && generated < 16 {
                 appendNextBar()
                 generated += 1
             }
@@ -223,11 +283,18 @@ struct SequencerCore {
         lastBufferFrames = frames
     }
 
-    func snapshot() -> PlaybackSnapshot {
+    func snapshot(atHostSeconds host: Double? = nil) -> PlaybackSnapshot {
         var snap = PlaybackSnapshot()
         snap.isRunning = isRunning
         snap.cycle = cycle
-        let audible = now - Int64(lastBufferFrames) - Int64(outputLatencySamples) - latencySamples
+        let audible: Int64
+        if let host {
+            audible = Int64(musicalSample(atHostSeconds: host))
+        } else {
+            audible = now - Int64(lastBufferFrames) - Int64(outputLatencySamples) - latencySamples
+        }
+        // Leave room for late taps on the last note before reporting the run as finished.
+        snap.finished = isRunning && finishSample != .max && audible >= finishSample + Int64(0.25 * sampleRate)
         if let bar = history.last(where: { $0.startSample <= audible }) {
             snap.bar = bar
             let tick = Double(audible - bar.startSample) / bar.samplesPerTick
@@ -274,6 +341,10 @@ struct SequencerCore {
             info.rudimentID = patterns.indices.contains(patternIndex) ? patterns[patternIndex].rudimentID : nil
         } else if patterns.isEmpty {
             ticks = Timing.ticksPerBeat
+        } else if stopAfterCycles > 0 && hasStartedCycle && cycle + 1 >= stopAfterCycles {
+            generationFinished = true
+            finishSample = Int64(barStart.rounded())
+            return
         } else {
             if hasStartedCycle {
                 advanceCycle()
@@ -292,6 +363,13 @@ struct SequencerCore {
 
             let pattern = patterns[patternIndex]
             info.rudimentID = pattern.rudimentID
+            for (index, stroke) in pattern.strokes.enumerated() {
+                let musical = Int64((barStart + Double(stroke.tick) * spt).rounded())
+                expectedLog.append(ExpectedNote(time: musical, hand: flipped ? stroke.hand.flipped : stroke.hand,
+                                                accent: stroke.accent, rudimentID: pattern.rudimentID,
+                                                strokeIndex: index, cycle: cycle))
+            }
+            if expectedLog.count > 4096 { expectedLog.removeFirst(expectedLog.count - 4096) }
             if mix.drumOn {
                 for stroke in pattern.strokes {
                     let hand = flipped ? stroke.hand.flipped : stroke.hand
@@ -338,6 +416,12 @@ struct SequencerCore {
                     }
                 }
             }
+            if let groove = mix.groove.groove {
+                scheduleGroove(groove, beats: pattern.beats) { tick in
+                    Int64((barStart + tick * spt + latency).rounded())
+                }
+            }
+            beatCounter += pattern.beats
             ticks = pattern.beats * Timing.ticksPerBeat
         }
 
@@ -348,6 +432,33 @@ struct SequencerCore {
         }
         history.append(info)
         if history.count > 8 { history.removeFirst(history.count - 8) }
+    }
+
+    /// Schedules the backing groove for the beats of this cycle. The groove follows a global beat
+    /// counter so it keeps its own bar structure even when the rudiment cycle is 1–3 beats long.
+    private mutating func scheduleGroove(_ groove: Groove, beats: Int, time: (Double) -> Int64) {
+        let volume = mix.backingVolume
+        for beat in 0..<beats {
+            let globalBeat = beatCounter + beat
+            let beatInGroove = globalBeat % groove.beats
+            let bar = globalBeat / groove.beats
+            let root = groove.progression[bar % groove.progression.count]
+            let beatStart = Double(beatInGroove * Timing.ticksPerBeat)
+            let beatEnd = beatStart + Double(Timing.ticksPerBeat)
+            for hit in groove.hits where hit.tick >= beatStart && hit.tick < beatEnd {
+                let tick = Double(beat * Timing.ticksPerBeat) + (hit.tick - beatStart)
+                let sound: Int
+                var gain = hit.gain * volume
+                switch hit.lane {
+                case .kick: sound = SoundID.kick.rawValue
+                case .hatClosed: sound = SoundID.hatClosed.rawValue; gain *= 0.45
+                case .hatOpen: sound = SoundID.hatOpen.rawValue; gain *= 0.4
+                case .clap: sound = SoundID.clap.rawValue; gain *= 0.6
+                case .bass: sound = SoundID.bass(root + hit.bassInterval); gain *= 0.75
+                }
+                queue.append(Trigger(time: time(tick), sound: sound, gain: gain, pan: 0))
+            }
+        }
     }
 
     private mutating func advanceCycle() {
@@ -412,7 +523,7 @@ struct SequencerCore {
         let index = voices.firstIndex(where: { !$0.active })
             ?? voices.indices.max(by: { voices[$0].position < voices[$1].position })!
         let pan = max(-1, min(1, trigger.pan))
-        voices[index] = Voice(sound: trigger.sound.rawValue, position: 0, delay: delay,
+        voices[index] = Voice(sound: trigger.sound, position: 0, delay: delay,
                               gainL: trigger.gain * min(1, 1 - pan), gainR: trigger.gain * min(1, 1 + pan),
                               active: true)
     }

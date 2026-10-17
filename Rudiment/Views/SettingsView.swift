@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     /// When opened from the practice screen, hide app-level sections.
     var practiceOnly = false
+    @State private var showCalibration = false
 
     var body: some View {
         @Bindable var controller = controller
@@ -21,6 +22,18 @@ struct SettingsView: View {
                     LabeledSlider(title: "메트로놈 볼륨", value: $controller.settings.metronomeVolume)
                     Toggle("첫 박 악센트", isOn: $controller.settings.accentFirstBeat)
                     Toggle("8분음표 서브디비전 클릭", isOn: $controller.settings.subdivisionClicks)
+                }
+
+                Section {
+                    Picker("반주 스타일", selection: $controller.settings.groove) {
+                        ForEach(GrooveStyle.allCases) { Text($0.title).tag($0) }
+                    }
+                    LabeledSlider(title: "반주 볼륨", value: $controller.settings.backingVolume)
+                        .disabled(controller.settings.groove == .off)
+                } header: {
+                    Text("반주")
+                } footer: {
+                    Text("킥 · 하이햇 · 베이스 반주가 템포에 맞춰 함께 나옵니다. 셔플과 힙합은 스윙 리듬이에요.")
                 }
 
                 Section {
@@ -92,6 +105,16 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("입력 지연 보정", value: "\(Int(controller.settings.inputOffsetMs))ms")
+                    Slider(value: $controller.settings.inputOffsetMs, in: -200...300, step: 5)
+                    Button("자동 측정") { showCalibration = true }
+                } header: {
+                    Text("챌린지 판정")
+                } footer: {
+                    Text("판정이 계속 '느림'으로 나오면 값을 올리고, '빠름'으로 나오면 내리세요. 블루투스 이어폰을 쓰면 꼭 자동 측정을 해 주세요.")
+                }
+
+                Section {
                     Toggle("박자 깜빡임", isOn: $controller.settings.visualBlink)
                     Toggle("연습 중 화면 켜두기", isOn: $controller.settings.keepScreenOn)
                     Stepper(value: $controller.settings.postureReminderMinutes, in: 0...60, step: 5) {
@@ -122,6 +145,9 @@ struct SettingsView: View {
             }
         }
         .presentationDetents(practiceOnly ? [.medium, .large] : [.large])
+        .sheet(isPresented: $showCalibration) {
+            CalibrationView()
+        }
     }
 }
 
@@ -165,6 +191,13 @@ struct LegendView: View {
                 Label("손 모드: 한 손 소리만 들으며 다른 손을 직접 채웁니다", systemImage: "hand.raised")
                 Label("가속 모드: 반복 횟수마다 템포를 자동으로 올리거나 내립니다", systemImage: "speedometer")
                 Label("랜덤: 선택한 분류에서 루디먼트를 무작위로 바꿔 줍니다", systemImage: "shuffle")
+                Label("반주: 록 · 펑크 · 셔플 · 힙합 · 마칭 그루브에 맞춰 연습합니다", systemImage: "music.note.house")
+            }
+            Section("챌린지") {
+                Label("패드 왼쪽은 왼손, 오른쪽은 오른손입니다. 타이밍과 손 순서를 모두 채점해요", systemImage: "gamecontroller")
+                LabeledContent("Perfect · Good · OK", value: "±35 · ±75 · ±130ms")
+                Label("별: 정확도 65% ★ · 85% ★★ · 95% ★★★", systemImage: "star")
+                Label("사다리: 정확도 90% 이상이면 +5 BPM 단계가 열립니다", systemImage: "stairs")
             }
             Section("키보드 단축키 (iPad)") {
                 LabeledContent("재생 / 정지", value: "Space")
@@ -172,6 +205,7 @@ struct LegendView: View {
                 LabeledContent("템포 ±5", value: "⇧⌘↑ / ⇧⌘↓")
                 LabeledContent("탭 템포", value: "⌘T")
                 LabeledContent("좌우 전환", value: "⌘F")
+                LabeledContent("챌린지 패드", value: "F · D (왼손) / J · K (오른손)")
             }
         }
         .navigationTitle("기호 설명")

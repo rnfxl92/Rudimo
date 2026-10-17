@@ -33,7 +33,8 @@ final class PracticeEngine: @unchecked Sendable {
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else {
                 return noErr
             }
-            core.withLockUnchecked { $0.render(frames: Int(frameCount), left: left, right: right) }
+            let host = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+            core.withLockUnchecked { $0.render(frames: Int(frameCount), left: left, right: right, hostSeconds: host) }
             return noErr
         }
         engine.attach(source)
@@ -74,8 +75,16 @@ final class PracticeEngine: @unchecked Sendable {
         core.withLockUnchecked { body(&$0) }
     }
 
-    func snapshot() -> PlaybackSnapshot {
-        core.withLockUnchecked { $0.snapshot() }
+    func snapshot(atHostSeconds host: Double? = nil) -> PlaybackSnapshot {
+        core.withLockUnchecked { $0.snapshot(atHostSeconds: host) }
+    }
+
+    func drainExpected() -> [ExpectedNote] {
+        core.withLockUnchecked { $0.drainExpected() }
+    }
+
+    func musicalSample(atHostSeconds host: Double) -> Double {
+        core.withLockUnchecked { $0.musicalSample(atHostSeconds: host) }
     }
 
     func setMetronomeSound(_ sound: MetronomeSound) {

@@ -1,6 +1,26 @@
 import Foundation
 import Observation
+import QuartzCore
 import UIKit
+
+enum GameMode: Equatable {
+    /// Rhythm-game run of the selected rudiment with scoring.
+    case challenge
+    /// Tap along with quarter-note clicks to measure input latency.
+    case calibration
+}
+
+/// Live numbers shown while a challenge runs.
+struct GameHUD: Equatable {
+    var score = 0
+    var combo = 0
+    var accuracy = 0.0
+    var judged = 0
+    var lastJudgment: Judgment?
+    /// Increments with every judgment so the UI can re-trigger its flash animation.
+    var judgmentSerial = 0
+    var calibrationTaps = 0
+}
 
 /// Main-thread state for the practice screen. Bridges SwiftUI and the audio engine.
 @MainActor
@@ -54,6 +74,21 @@ final class PracticeController {
     private(set) var sessionSeconds: Double = 0
     private(set) var showPostureReminder = false
 
+    // Game
+    private(set) var gameMode: GameMode?
+    private(set) var hud = GameHUD()
+    /// Set when a challenge finishes; the UI presents it and clears it.
+    var challengeResult: ChallengeOutcome?
+    /// Set when calibration finishes: the new input offset in ms, or nil if there were too few taps.
+    private(set) var calibrationResult: Double??
+    private(set) var padHits: [Hand: Int] = [:]
+
+    static let challengeBeats = 32
+    static let calibrationClicks = 16
+    static let ladderStep = 5
+
+    @ObservationIgnored private var scoreKeeper: ScoreKeeper?
+
     @ObservationIgnored private var engine: PracticeEngine?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var segmentStart: Date?
@@ -98,10 +133,101 @@ final class PracticeController {
         isPlaying ? stop() : play()
     }
 
+    // MARK: Game
+
+    /// Next speed-ladder tempo for a rudiment: one step above the best cleared BPM.
+    func ladderTarget(for rudiment: Rudiment) -> Int {
+        let cleared = library.stats(for: rudiment.id).ladderBPM
+        return min(Int(SequencerCore.maxBPM), cleared.map { $0 + Self.ladderStep } ?? rudiment.defaultTempo)
+    }
+
+    func challengeCycles(for rudiment: Rudiment) -> Int {
+        max(2, Int((Double(Self.challengeBeats) / Double(rudiment.beats)).rounded(.up)))
+    }
+
+    func startChallenge(bpm: Int? = nil) {
+        guard selectedRudiment != nil else { return }
+        stop()
+        if let bpm { self.bpm = bpm }
+        challengeResult = nil
+        beginGame(.challenge)
+    }
+
+    func startCalibration() {
+        stop()
+        calibrationResult = nil
+        beginGame(.calibration)
+    }
+
+    private func beginGame(_ mode: GameMode) {
+        let engine = makeEngineIfNeeded()
+        var keeper = ScoreKeeper(sampleRate: engine.sampleRate)
+        if mode == .calibration {
+            keeper.checkHands = false
+            keeper.windows.ok = 0.3
+        }
+        scoreKeeper = keeper
+        hud = GameHUD()
+        gameMode = mode
+        play()
+    }
+
+    /// A pad tap. `timestamp` uses the host clock (`UITouch.timestamp` / `CACurrentMediaTime`).
+    func padTap(_ hand: Hand, timestamp: TimeInterval = CACurrentMediaTime()) {
+        padHits[hand, default: 0] += 1
+        guard let engine, isPlaying, gameMode != nil, var keeper = scoreKeeper else { return }
+        keeper.add(engine.drainExpected())
+        let sample = engine.musicalSample(atHostSeconds: timestamp - settings.inputOffsetMs / 1000)
+        let judgment = keeper.tap(hand: hand, at: sample)
+        scoreKeeper = keeper
+        updateHUD(with: judgment)
+    }
+
+    private func updateHUD(with judgment: Judgment?) {
+        guard let keeper = scoreKeeper else { return }
+        hud.score = keeper.score
+        hud.combo = keeper.combo
+        hud.accuracy = keeper.accuracy
+        hud.judged = keeper.judged
+        hud.calibrationTaps = keeper.offsetsMs.count
+        if let judgment {
+            hud.lastJudgment = judgment
+            hud.judgmentSerial += 1
+        }
+    }
+
+    private func finishGame() {
+        guard let mode = gameMode, var keeper = scoreKeeper else { return }
+        if let engine {
+            keeper.add(engine.drainExpected())
+        }
+        _ = keeper.expire(before: .infinity)
+        let rudimentID = selectedID
+        let heardBPM = bpm
+        stop()
+        switch mode {
+        case .challenge:
+            var outcome = ChallengeOutcome(bpm: heardBPM, accuracy: keeper.accuracy, stars: keeper.stars,
+                                           score: keeper.score, maxCombo: keeper.maxCombo, counts: keeper.counts)
+            if let rudimentID {
+                library.recordChallenge(rudimentID: rudimentID, outcome: &outcome)
+            }
+            challengeResult = outcome
+        case .calibration:
+            if keeper.offsetsMs.count >= Self.calibrationClicks / 2, let median = keeper.medianOffsetMs {
+                let offset = min(300, max(-200, (settings.inputOffsetMs + median).rounded()))
+                settings.inputOffsetMs = offset
+                calibrationResult = .some(offset)
+            } else {
+                calibrationResult = .some(nil)
+            }
+        }
+    }
+
     func play() {
         guard !isPlaying, selectedRudiment != nil || settings.random.enabled else { return }
         let engine = makeEngineIfNeeded()
-        if settings.accel.enabled { bpm = settings.accel.startBPM }
+        if settings.accel.enabled && gameMode == nil { bpm = settings.accel.startBPM }
         pushPatterns()
         pushSettings()
         engine.update {
@@ -124,6 +250,8 @@ final class PracticeController {
     }
 
     func stop() {
+        gameMode = nil
+        scoreKeeper = nil
         guard isPlaying else { return }
         endSegment()
         engine?.stop()
@@ -175,7 +303,13 @@ final class PracticeController {
         guard let engine else { return }
         let pool: [Rudiment]
         var index = 0
-        if settings.random.enabled {
+        if gameMode == .calibration {
+            let quarter = Rudiment(id: "calibration", number: nil, name: "Calibration", category: .warmups,
+                                   beats: 1, strokes: [Stroke(tick: 0, hand: .right)])
+            pool = [quarter]
+        } else if gameMode == .challenge {
+            pool = selectedRudiment.map { [$0] } ?? []
+        } else if settings.random.enabled {
             pool = randomPool.isEmpty ? (selectedRudiment.map { [$0] } ?? []) : randomPool
             if let id = (isPlaying ? playback.rudimentID : nil) ?? selectedID,
                let found = pool.firstIndex(where: { $0.id == id }) {
@@ -195,7 +329,7 @@ final class PracticeController {
             $0.patternIndex = index
             if poolChanged { $0.refreshRandomPreview() }
         }
-        if isPlaying, !settings.random.enabled {
+        if isPlaying, !settings.random.enabled, gameMode == nil {
             // Selection changed mid-session: account time to the previous rudiment.
             endSegment()
             beginSegment()
@@ -205,18 +339,48 @@ final class PracticeController {
     private func pushSettings() {
         guard let engine else { return }
         let settings = self.settings
+        let mode = gameMode
+        let cycles: Int
+        switch mode {
+        case .challenge: cycles = selectedRudiment.map(challengeCycles(for:)) ?? 0
+        case .calibration: cycles = Self.calibrationClicks
+        case nil: cycles = 0
+        }
         engine.update {
-            $0.mix = MixSettings(settings)
-            $0.autoFlipEvery = settings.autoFlipEvery
-            $0.accel = settings.accel
-            $0.randomEvery = settings.random.enabled ? max(1, settings.random.everyCycles) : 0
-            $0.countInBeats = settings.countInBeats
+            var mix = MixSettings(settings)
+            if mode == .calibration {
+                mix.drumOn = false
+                mix.metronomeOn = true
+                mix.groove = .off
+                mix.accentFirstBeat = false
+            }
+            $0.mix = mix
+            // Games run the plain rudiment for a fixed length with a count-in.
+            $0.autoFlipEvery = mode == nil ? settings.autoFlipEvery : 0
+            var accel = settings.accel
+            if mode != nil { accel.enabled = false }
+            $0.accel = accel
+            $0.randomEvery = settings.random.enabled && mode == nil ? max(1, settings.random.everyCycles) : 0
+            $0.countInBeats = mode == nil ? settings.countInBeats : max(4, settings.countInBeats)
+            $0.stopAfterCycles = cycles
         }
     }
 
     private func poll() {
         guard let engine else { return }
-        let snap = engine.snapshot()
+        let snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
+        if gameMode != nil, var keeper = scoreKeeper {
+            keeper.add(engine.drainExpected())
+            let missed = keeper.expire(before: engine.musicalSample(atHostSeconds: CACurrentMediaTime()))
+            scoreKeeper = keeper
+            if gameMode == .challenge {
+                updateHUD(with: missed.last)
+            }
+        }
+        if snap.finished, gameMode != nil {
+            finishGame()
+            return
+        }
         if snap != playback {
             if snap.rudimentID != playback.rudimentID || Int(snap.bpm.rounded()) != segmentBPM {
                 if playback.bar != nil, snap.bar?.isCountIn == false {

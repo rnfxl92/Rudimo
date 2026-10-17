@@ -1,0 +1,373 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Tap pads
+
+/// Two drum pads (L | R). Touches are captured in UIKit to get exact, multi-touch timestamps.
+struct TapPads: View {
+    @Environment(PracticeController.self) private var controller
+    var height: CGFloat = 180
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 12) {
+                PadFace(hand: .left, hits: controller.padHits[.left] ?? 0)
+                PadFace(hand: .right, hits: controller.padHits[.right] ?? 0)
+            }
+            TouchCaptureView { hand, timestamp in
+                controller.padTap(hand, timestamp: timestamp)
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("드럼 패드. 왼쪽 절반은 왼손, 오른쪽 절반은 오른손")
+        .accessibilityAddTraits(.allowsDirectInteraction)
+    }
+}
+
+private struct PadFace: View {
+    let hand: Hand
+    let hits: Int
+    @State private var flash = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 24)
+            .fill(hand.color.opacity(flash ? 0.55 : 0.18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24)
+                    .strokeBorder(hand.color.opacity(0.6), lineWidth: 2)
+            }
+            .overlay {
+                Text(hand.rawValue)
+                    .font(.system(size: 56, weight: .heavy, design: .rounded))
+                    .foregroundStyle(hand.color)
+            }
+            .scaleEffect(flash ? 0.97 : 1)
+            .onChange(of: hits) {
+                flash = true
+                withAnimation(.easeOut(duration: 0.18)) { flash = false }
+            }
+    }
+}
+
+private struct TouchCaptureView: UIViewRepresentable {
+    let onTap: (Hand, TimeInterval) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let view = TouchView()
+        view.onTap = onTap
+        return view
+    }
+
+    func updateUIView(_ view: TouchView, context: Context) {
+        view.onTap = onTap
+    }
+
+    final class TouchView: UIView {
+        var onTap: ((Hand, TimeInterval) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isMultipleTouchEnabled = true
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            for touch in touches {
+                let hand: Hand = touch.location(in: self).x < bounds.midX ? .left : .right
+                onTap?(hand, touch.timestamp)
+            }
+        }
+    }
+}
+
+// MARK: - HUD
+
+struct GameHUDView: View {
+    @Environment(PracticeController.self) private var controller
+    let rudiment: Rudiment
+    var large = false
+
+    var body: some View {
+        let hud = controller.hud
+        let total = rudiment.strokes.count * controller.challengeCycles(for: rudiment)
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(hud.score)")
+                        .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(hud.score)))
+                    Text("점수").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                JudgmentFlash(judgment: hud.lastJudgment, serial: hud.judgmentSerial, large: large)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(hud.combo)")
+                        .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
+                        .foregroundStyle(hud.combo >= 10 ? Color.orange : Color.primary)
+                    Text("콤보").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            ProgressView(value: Double(min(hud.judged, total)), total: Double(max(total, 1)))
+                .tint(.accentColor)
+            HStack {
+                Text("정확도 \(Int((hud.accuracy * 100).rounded()))%")
+                Spacer()
+                StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .padding(large ? 20 : 14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+        .animation(.snappy, value: hud.score)
+    }
+}
+
+private struct JudgmentFlash: View {
+    let judgment: Judgment?
+    let serial: Int
+    var large: Bool
+    @State private var scale = 1.0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let judgment {
+                Text(judgment.grade.title)
+                    .font(.system(size: large ? 30 : 22, weight: .black, design: .rounded))
+                    .foregroundStyle(color(judgment.grade))
+                if let offset = judgment.offsetMs, judgment.grade != .perfect {
+                    Text(offset < 0 ? "빠름 \(Int(-offset))ms" : "느림 \(Int(offset))ms")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("준비").font(.headline).foregroundStyle(.secondary)
+            }
+        }
+        .scaleEffect(scale)
+        .onChange(of: serial) {
+            scale = 1.25
+            withAnimation(.spring(duration: 0.25)) { scale = 1 }
+        }
+    }
+
+    private func color(_ grade: Grade) -> Color {
+        switch grade {
+        case .perfect: .green
+        case .good: .teal
+        case .ok: .yellow
+        case .wrongHand: .purple
+        case .miss: .red
+        }
+    }
+}
+
+struct StarsView: View {
+    let stars: Int
+    var size: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: size * 0.15) {
+            ForEach(0..<3, id: \.self) { index in
+                Image(systemName: index < stars ? "star.fill" : "star")
+                    .font(.system(size: size, weight: .semibold))
+                    .foregroundStyle(index < stars ? Color.yellow : Color.secondary.opacity(0.5))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("별 \(stars)개")
+    }
+}
+
+// MARK: - Result
+
+struct ChallengeResultView: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(\.dismiss) private var dismiss
+    let outcome: ChallengeOutcome
+    @State private var revealedStars = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    StarsView(stars: revealedStars, size: 44)
+                        .padding(.top, 12)
+                    Text(headline)
+                        .font(.title2.bold())
+                    HStack(spacing: 8) {
+                        if outcome.newBestScore { badge("최고 점수!", color: .orange) }
+                        if outcome.newBestStars { badge("별 기록 갱신", color: .yellow) }
+                        if outcome.clearedLadder { badge("\(outcome.bpm) BPM 클리어", color: .green) }
+                    }
+
+                    Grid(horizontalSpacing: 24, verticalSpacing: 10) {
+                        GridRow {
+                            metric("점수", "\(outcome.score)")
+                            metric("정확도", "\(Int((outcome.accuracy * 100).rounded()))%")
+                            metric("최대 콤보", "\(outcome.maxCombo)")
+                        }
+                    }
+
+                    VStack(spacing: 6) {
+                        ForEach(Grade.allCases, id: \.self) { grade in
+                            HStack {
+                                Text(grade.title)
+                                Spacer()
+                                Text("\(outcome.counts[grade] ?? 0)").monospacedDigit()
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+
+                    if outcome.accuracy < ScoreKeeper.ladderPassAccuracy {
+                        Text("정확도 \(Int(ScoreKeeper.ladderPassAccuracy * 100))% 이상이면 다음 템포가 열려요.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(spacing: 10) {
+                        if outcome.accuracy >= ScoreKeeper.ladderPassAccuracy {
+                            Button {
+                                dismiss()
+                                controller.startChallenge(bpm: outcome.bpm + PracticeController.ladderStep)
+                            } label: {
+                                Label("다음 단계 · \(outcome.bpm + PracticeController.ladderStep) BPM",
+                                      systemImage: "arrow.up.forward")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button {
+                            dismiss()
+                            controller.startChallenge(bpm: outcome.bpm)
+                        } label: {
+                            Label("다시 도전 · \(outcome.bpm) BPM", systemImage: "arrow.counterclockwise")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .controlSize(.large)
+                }
+                .padding()
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            }
+            .navigationTitle("챌린지 결과")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("닫기") { dismiss() }
+                }
+            }
+        }
+        .task {
+            for star in 0..<outcome.stars {
+                try? await Task.sleep(for: .milliseconds(250))
+                withAnimation(.spring(duration: 0.35, bounce: 0.5)) { revealedStars = star + 1 }
+            }
+        }
+        .sensoryFeedback(.success, trigger: revealedStars)
+    }
+
+    private var headline: String {
+        switch outcome.stars {
+        case 3: "완벽해요!"
+        case 2: "아주 좋아요"
+        case 1: "클리어"
+        default: "조금만 더!"
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title3.bold().monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.2), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
+
+// MARK: - Calibration
+
+struct CalibrationView: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Text("클릭 소리에 맞춰 패드를 \(PracticeController.calibrationClicks)번 두드리세요.")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text("기기와 이어폰마다 소리와 터치의 지연이 다릅니다. 측정한 값으로 판정 타이밍을 보정해요.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                if controller.gameMode == .calibration {
+                    ProgressView(value: Double(controller.hud.calibrationTaps),
+                                 total: Double(PracticeController.calibrationClicks))
+                    Text("\(controller.hud.calibrationTaps) / \(PracticeController.calibrationClicks)")
+                        .font(.title.monospacedDigit().bold())
+                } else if let result = controller.calibrationResult {
+                    if let offset = result {
+                        Label("보정값 \(Int(offset))ms 적용됨", systemImage: "checkmark.circle.fill")
+                            .font(.title3.bold())
+                            .foregroundStyle(.green)
+                    } else {
+                        Label("탭이 너무 적어요. 다시 시도해 주세요.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                } else {
+                    Text("현재 보정값: \(Int(controller.settings.inputOffsetMs))ms")
+                        .foregroundStyle(.secondary)
+                }
+
+                TapPads(height: 200)
+
+                Button {
+                    if controller.gameMode == .calibration {
+                        controller.stop()
+                    } else {
+                        controller.startCalibration()
+                    }
+                } label: {
+                    Text(controller.gameMode == .calibration ? "중지" : "측정 시작")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .frame(maxWidth: 560)
+            .navigationTitle("입력 지연 보정")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("완료") {
+                        controller.stop()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if controller.gameMode == .calibration { controller.stop() }
+        }
+    }
+}

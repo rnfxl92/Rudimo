@@ -86,6 +86,8 @@ struct LibraryView: View {
                 summaryItem(title: "연속", value: "\(library.streakDays)일")
                 Divider()
                 summaryItem(title: "전체", value: formatDuration(library.totalSeconds))
+                Divider()
+                summaryItem(title: "별", value: "★ \(library.totalStars)")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
@@ -115,6 +117,9 @@ struct LibraryView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
+            if let stars = stats.bestStars, stars > 0 {
+                StarsView(stars: stars, size: 10)
+            }
             if let best = stats.bestBPM {
                 Text("\(best)")
                     .font(.caption.monospacedDigit().weight(.semibold))

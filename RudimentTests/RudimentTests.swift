@@ -193,3 +193,162 @@ final class SequencerTests: XCTestCase {
         XCTAssertGreaterThan(energyRight, 0)
     }
 }
+
+final class GrooveTests: XCTestCase {
+    func testAllGroovesBuildAndStayInsideTheBar() {
+        for style in GrooveStyle.allCases where style != .off {
+            let groove = try! XCTUnwrap(style.groove)
+            XCTAssertFalse(groove.hits.isEmpty, style.title)
+            for hit in groove.hits {
+                XCTAssertLessThan(hit.tick, Double(groove.beats * Timing.ticksPerBeat), style.title)
+                if hit.lane == .bass {
+                    for root in groove.progression {
+                        XCTAssertTrue(Groove.bassRange.contains(root + hit.bassInterval), style.title)
+                    }
+                }
+            }
+        }
+    }
+
+    func testSoundBankHasEveryBassNote() {
+        let samples = SoundBank.makeSamples(sampleRate: 44_100, metronome: .click)
+        for semitone in Groove.bassRange {
+            XCTAssertFalse(samples[SoundID.bass(semitone)].isEmpty)
+        }
+        XCTAssertFalse(samples[SoundID.kick.rawValue].isEmpty)
+    }
+
+    func testGrooveIsAudibleWithoutDrumsOrMetronome() throws {
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        var core = SequencerCore(sampleRate: 48_000, samples: SoundBank.makeSamples(sampleRate: 48_000, metronome: .click))
+        core.patterns = [SequencerPattern(rudiment)]
+        core.countInBeats = 0
+        core.mix.drumOn = false
+        core.mix.metronomeOn = false
+        core.mix.groove = .rock
+        core.start()
+        var left = [Float](repeating: 0, count: 48_000)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                core.render(frames: 48_000, left: l.baseAddress!, right: r.baseAddress!)
+            }
+        }
+        XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1)
+    }
+}
+
+final class ScoreKeeperTests: XCTestCase {
+    private func note(_ seconds: Double, _ hand: Hand) -> ExpectedNote {
+        ExpectedNote(time: Int64(seconds * 1000), hand: hand, accent: false, rudimentID: "x", strokeIndex: 0, cycle: 0)
+    }
+
+    func testGradesByTimingAndHand() throws {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([note(1.0, .right), note(1.5, .left), note(2.0, .right), note(2.5, .left)])
+        XCTAssertEqual(keeper.tap(hand: .right, at: 1010)?.grade, .perfect)
+        XCTAssertEqual(keeper.tap(hand: .left, at: 1440)?.grade, .good)
+        XCTAssertEqual(keeper.tap(hand: .left, at: 2000)?.grade, .wrongHand)
+        XCTAssertNil(keeper.tap(hand: .left, at: 3000))  // stray
+        let missed = keeper.expire(before: 10_000)
+        XCTAssertEqual(missed.map(\.grade), [.miss])
+        XCTAssertEqual(keeper.judged, 4)
+        XCTAssertEqual(keeper.accuracy, (1 + 0.7 + 0.1 + 0) / 4, accuracy: 1e-9)
+        XCTAssertEqual(keeper.maxCombo, 2)
+        XCTAssertEqual(keeper.combo, 0)
+    }
+
+    func testPrefersMatchingHandWithinWindow() throws {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([note(1.0, .right), note(1.06, .left)])
+        let judgment = try XCTUnwrap(keeper.tap(hand: .left, at: 1000))
+        XCTAssertEqual(judgment.note.hand, .left)
+        XCTAssertEqual(judgment.grade, .good)
+    }
+
+    func testStarThresholds() {
+        XCTAssertEqual(ScoreKeeper.stars(for: 0.5), 0)
+        XCTAssertEqual(ScoreKeeper.stars(for: 0.7), 1)
+        XCTAssertEqual(ScoreKeeper.stars(for: 0.9), 2)
+        XCTAssertEqual(ScoreKeeper.stars(for: 0.97), 3)
+    }
+
+    func testMedianOffset() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.add([note(1, .right), note(2, .right), note(3, .right)])
+        _ = keeper.tap(hand: nil, at: 1030)
+        _ = keeper.tap(hand: nil, at: 2050)
+        _ = keeper.tap(hand: nil, at: 2990)
+        XCTAssertEqual(keeper.medianOffsetMs ?? 0, 30, accuracy: 1e-9)
+    }
+}
+
+final class ChallengeEngineTests: XCTestCase {
+    func testCycleLimitedRunFinishesAndLogsExpectedNotes() throws {
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 16 }) // 8 strokes / 2 beats
+        let rate = 48_000.0
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.patterns = [SequencerPattern(rudiment)]
+        core.bpm = 120
+        core.countInBeats = 4
+        core.stopAfterCycles = 3
+        core.start()
+        var expected: [ExpectedNote] = []
+        var left = [Float](repeating: 0, count: 512)
+        var right = left
+        var finished = false
+        for _ in 0..<Int(10 * rate / 512) {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 512, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            expected += core.drainExpected()
+            if core.snapshot().finished { finished = true; break }
+        }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(expected.count, 3 * rudiment.strokes.count)
+        // 120 BPM: a 16th note lasts 0.125 s; first stroke follows the 2 s count-in.
+        let start = 0.02 * rate + 2 * rate
+        XCTAssertEqual(Double(expected[0].time), start, accuracy: 1)
+        XCTAssertEqual(Double(expected[1].time - expected[0].time), 0.125 * rate, accuracy: 1)
+        XCTAssertEqual(expected.map(\.hand).prefix(8), [.right, .left, .right, .right, .left, .right, .left, .left])
+    }
+
+    func testHostTimeMapping() throws {
+        let rate = 48_000.0
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.outputLatencySamples = 480
+        var left = [Float](repeating: 0, count: 256)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                core.render(frames: 256, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: 100)
+            }
+        }
+        // At the render moment sample 0 - 256 - 480 is heard; 0.5 s later 24000 samples more.
+        let latency = Double(Int64(SequencerCore.latencySeconds * rate))
+        XCTAssertEqual(core.musicalSample(atHostSeconds: 100.5), -256 - 480 + 24_000 - latency, accuracy: 1e-6)
+    }
+}
+
+final class SettingsCompatibilityTests: XCTestCase {
+    func testOldSettingsDecodeWithDefaultsForNewKeys() throws {
+        let old = #"{"drumSoundOn":false,"metronomeVolume":0.3,"countInBeats":2}"#
+        let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
+        XCTAssertFalse(settings.drumSoundOn)
+        XCTAssertEqual(settings.metronomeVolume, 0.3)
+        XCTAssertEqual(settings.countInBeats, 2)
+        XCTAssertEqual(settings.groove, .off)
+        XCTAssertEqual(settings.inputOffsetMs, 0)
+    }
+
+    func testRoundTrip() throws {
+        var settings = PracticeSettings()
+        settings.groove = .funk
+        settings.inputOffsetMs = 45
+        let decoded = try JSONDecoder().decode(PracticeSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded, settings)
+    }
+}

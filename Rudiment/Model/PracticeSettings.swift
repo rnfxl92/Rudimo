@@ -89,6 +89,14 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var postureReminderMinutes = 0
     var postureReminderSound = true
 
+    // Backing track
+    var groove: GrooveStyle = .off
+    var backingVolume = 0.7
+
+    // Game
+    /// Added to every tap time; positive values compensate for taps registering late.
+    var inputOffsetMs = 0.0
+
     static let storageKey = "practiceSettings.v1"
 
     static func load(from defaults: UserDefaults = .standard) -> PracticeSettings {
@@ -103,5 +111,41 @@ struct PracticeSettings: Codable, Equatable, Sendable {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.storageKey)
         }
+    }
+}
+
+extension PracticeSettings {
+    private enum CodingKeys: String, CodingKey {
+        case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, accentFirstBeat
+        case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
+        case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
+    }
+
+    /// Tolerant decoding: settings saved by older versions keep their values and new keys get defaults.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func load<T: Decodable>(_ key: CodingKeys, into value: inout T) {
+            if let decoded = try? c.decodeIfPresent(T.self, forKey: key) { value = decoded }
+        }
+        load(.drumSoundOn, into: &drumSoundOn)
+        load(.drumVolume, into: &drumVolume)
+        load(.metronomeOn, into: &metronomeOn)
+        load(.metronomeSound, into: &metronomeSound)
+        load(.metronomeVolume, into: &metronomeVolume)
+        load(.accentFirstBeat, into: &accentFirstBeat)
+        load(.subdivisionClicks, into: &subdivisionClicks)
+        load(.handMode, into: &handMode)
+        load(.countInBeats, into: &countInBeats)
+        load(.autoFlipEvery, into: &autoFlipEvery)
+        load(.accel, into: &accel)
+        load(.random, into: &random)
+        load(.visualBlink, into: &visualBlink)
+        load(.keepScreenOn, into: &keepScreenOn)
+        load(.postureReminderMinutes, into: &postureReminderMinutes)
+        load(.postureReminderSound, into: &postureReminderSound)
+        load(.groove, into: &groove)
+        load(.backingVolume, into: &backingVolume)
+        load(.inputOffsetMs, into: &inputOffsetMs)
     }
 }

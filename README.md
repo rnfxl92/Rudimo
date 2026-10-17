@@ -14,6 +14,12 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
   - 가속(스피드 빌더): 목표까지 / 왕복 / 자유
   - 랜덤 루디먼트: 분류 선택, N회마다 변경, 다음 루디먼트 미리 표시
   - 카운트인, 8분음표 서브디비전 클릭, 첫 박 악센트
+- **반주 그루브**: 록 · 펑크 · 셔플 · 힙합 · 마칭. 킥 · 하이햇 · 클랩 · 베이스를 합성해 템포에 맞춰 재생
+- **챌린지 (리듬 게임)**: 32박 동안 화면 패드(왼쪽 L, 오른쪽 R)나 iPad 키보드 F/J로 따라 치면 판정해요
+  - 판정: Perfect / Good / OK / 손 틀림 / Miss, 콤보와 점수
+  - 루디먼트별 별 1–3개
+  - 스피드 사다리: 정확도 90% 이상이면 +5 BPM 단계가 열림
+  - 입력 지연 자동 보정
 - **나만의 루디먼트 에디터**: 8분 · 셋잇단 · 16분 · 6잇단 · 32분 그리드. 기본 루디먼트를 복사해서 수정할 수도 있음
 - **기록**: 오늘 / 연속 일수 / 전체 연습 시간, 최근 7일 차트, 루디먼트별 시간과 최고 BPM
 - **세션**: 연습 중 화면 켜두기, 자세 알림, 백그라운드 재생
@@ -39,6 +45,8 @@ Rudiment/
   Model/UserLibrary.swift        사용자 루디먼트 · 기록(JSON, Application Support)
   Model/PracticeController.swift UI ↔ 오디오 엔진 연결
   Model/RudimentEditorModel.swift 에디터 그리드 모델
+  Model/ScoreKeeper.swift        챌린지 판정 · 점수
+  Audio/Groove.swift             반주 그루브 정의
   Audio/SequencerCore.swift      순수 Swift 시퀀서 / 믹서 (오프라인 테스트 가능)
   Audio/SoundBank.swift          스네어 · 메트로놈 소리 합성 (오디오 에셋 없음)
   Audio/PracticeEngine.swift     AVAudioEngine 래퍼
