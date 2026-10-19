@@ -9,7 +9,7 @@ enum Grade: String, CaseIterable, Sendable {
         case .perfect: "Perfect"
         case .good: "Good"
         case .ok: "OK"
-        case .wrongHand: "손 틀림"
+        case .wrongHand: String(localized: "손 틀림")
         case .miss: "Miss"
         }
     }

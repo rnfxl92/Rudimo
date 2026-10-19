@@ -21,11 +21,11 @@ struct ProgressScreen: View {
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("내 진행")
+            .navigationTitle(String(localized: "내 진행"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("완료") { dismiss() }
+                    Button(String(localized: "완료")) { dismiss() }
                 }
             }
         }
@@ -36,7 +36,7 @@ struct ProgressScreen: View {
         let earned = BadgeCatalog.all.filter { library.badges[$0.id] != nil }.count
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("배지").font(.title3.bold())
+                Text(String(localized: "배지")).font(.title3.bold())
                 Spacer()
                 Text("\(earned)/\(BadgeCatalog.all.count)").foregroundStyle(.secondary).monospacedDigit()
             }
@@ -68,11 +68,11 @@ struct LevelCard: View {
             }
             .frame(width: 88, height: 88)
             VStack(alignment: .leading, spacing: 6) {
-                Text("레벨 \(level.level)").font(.title3.bold())
-                Text("다음 레벨까지 \(level.needed - level.progress) XP")
+                Text(String(localized: "레벨 \(level.level)")).font(.title3.bold())
+                Text(String(localized: "다음 레벨까지 \(level.needed - level.progress) XP"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text("연습 10초 · 챌린지 별 · 루틴 완주 · 오늘의 챌린지로 XP를 얻어요")
+                Text(String(localized: "연습 10초 · 챌린지 별 · 루틴 완주 · 오늘의 챌린지로 XP를 얻어요"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -96,11 +96,11 @@ struct DailyChallengeCard: View {
         let done = library.isTodayDailyDone
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("오늘의 챌린지", systemImage: "calendar.badge.clock")
+                Label(String(localized: "오늘의 챌린지"), systemImage: "calendar.badge.clock")
                     .font(.headline)
                 Spacer()
                 if done {
-                    Label("완료", systemImage: "checkmark.seal.fill")
+                    Label(String(localized: "완료"), systemImage: "checkmark.seal.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.green)
                 }
@@ -108,9 +108,9 @@ struct DailyChallengeCard: View {
             Text(rudiment?.displayName ?? "")
                 .font(.title3.bold())
             HStack(spacing: 6) {
-                Text("\(daily.bpm) BPM 이상에서")
+                Text(String(localized: "\(daily.bpm) BPM 이상에서"))
                 StarsView(stars: daily.goalStars, size: 13)
-                Text("이상")
+                Text(String(localized: "이상"))
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -119,7 +119,7 @@ struct DailyChallengeCard: View {
                 controller.selectedID = daily.rudimentID
                 controller.startChallenge(bpm: daily.bpm)
             } label: {
-                Label(done ? "다시 도전" : "도전하기 · +\(Leveling.dailyXP) XP", systemImage: "play.fill")
+                Label(done ? String(localized: "다시 도전") : String(localized: "도전하기 · +\(Leveling.dailyXP) XP"), systemImage: "play.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -161,7 +161,7 @@ private struct BadgeTile: View {
         .background(earned ? Color.orange.opacity(0.12) : Color.secondary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(badge.title): \(badge.detail). \(earned ? "획득" : "진행 \(Int(progress * 100))%")")
+        .accessibilityLabel("\(badge.title): \(badge.detail). \(earned ? String(localized: "획득") : String(localized: "진행 \(percentText(progress))"))")
     }
 }
 

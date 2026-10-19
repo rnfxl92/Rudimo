@@ -23,7 +23,7 @@ struct RoutineView: View {
             VStack(alignment: .leading, spacing: isRegular ? 24 : 16) {
                 header
                 if let done = controller.completedRoutine, done.id == routine.id {
-                    Label("루틴을 완주했어요! +\(Leveling.routineXP) XP", systemImage: "checkmark.seal.fill")
+                    Label(String(localized: "루틴을 완주했어요! +\(Leveling.routineXP) XP"), systemImage: "checkmark.seal.fill")
                         .font(.headline)
                         .foregroundStyle(.green)
                         .frame(maxWidth: .infinity)
@@ -32,7 +32,7 @@ struct RoutineView: View {
                 }
                 nowPlaying
                 Stepper(value: $controller.settings.routineTempoPercent, in: 50...150, step: 5) {
-                    LabeledContent("템포 배율", value: "\(controller.settings.routineTempoPercent)%")
+                    LabeledContent(String(localized: "템포 배율"), value: "\(controller.settings.routineTempoPercent)%")
                 }
                 .disabled(controller.isPlaying)
                 .padding(.horizontal, 4)
@@ -52,7 +52,7 @@ struct RoutineView: View {
                 Button {
                     sheet = .routineEditor(routine.isBuiltIn ? copy(of: routine) : routine)
                 } label: {
-                    Label(routine.isBuiltIn ? "복사해서 편집" : "편집", systemImage: "pencil")
+                    Label(routine.isBuiltIn ? String(localized: "복사해서 편집") : String(localized: "편집"), systemImage: "pencil")
                 }
             }
         }
@@ -69,7 +69,7 @@ struct RoutineView: View {
                 Text(routine.detail).foregroundStyle(.secondary)
             }
             let seconds = routine.duration(using: library.rudiment(id:), tempoPercent: controller.settings.routineTempoPercent)
-            Label("\(routine.steps.count)단계 · 약 \(max(1, Int((seconds / 60).rounded())))분", systemImage: "clock")
+            Label(String(localized: "\(routine.steps.count)단계 · 약 \(max(1, Int((seconds / 60).rounded())))분"), systemImage: "clock")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -83,14 +83,14 @@ struct RoutineView: View {
             let isThis = controller.isPlaying && playback.rudimentID == rudiment.id && playback.bar?.isCountIn == false
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(controller.isPlaying ? "지금: \(rudiment.displayName)" : "첫 단계: \(rudiment.displayName)")
+                    Text(controller.isPlaying ? String(localized: "지금: \(rudiment.displayName)") : String(localized: "첫 단계: \(rudiment.displayName)"))
                         .font(.headline)
                     Spacer()
                     if playback.bar?.isGap == true {
-                        Label("혼자 유지", systemImage: "speaker.slash").font(.caption).foregroundStyle(.orange)
+                        Label(String(localized: "혼자 유지"), systemImage: "speaker.slash").font(.caption).foregroundStyle(.orange)
                     }
                     if playback.bar?.isCountIn == true {
-                        Text("카운트인").font(.caption).foregroundStyle(.tint)
+                        Text(String(localized: "카운트인")).font(.caption).foregroundStyle(.tint)
                     }
                 }
                 if controller.settings.notationStyle == .highway {
@@ -117,9 +117,9 @@ struct RoutineView: View {
                         .frame(width: 28)
                         .foregroundStyle(isCurrent ? Color.accentColor : .secondary)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(rudiment?.displayName ?? "삭제된 루디먼트")
+                        Text(rudiment?.displayName ?? String(localized: "삭제된 루디먼트"))
                             .font(.body.weight(isCurrent ? .semibold : .regular))
-                        Text("\(step.cycles)회 · \(controller.scaledBPM(step.bpm)) BPM")
+                        Text(String(localized: "\(step.cycles)회 · \(controller.scaledBPM(step.bpm)) BPM"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -142,7 +142,7 @@ struct RoutineView: View {
     private func copy(of routine: Routine) -> Routine {
         var copy = routine
         copy.id = "custom.\(UUID().uuidString)"
-        copy.name = routine.name + " (사본)"
+        copy.name = routine.name + String(localized: " (사본)")
         copy.steps = routine.steps.map { RoutineStep(rudimentID: $0.rudimentID, cycles: $0.cycles, bpm: $0.bpm) }
         return copy
     }
@@ -165,13 +165,13 @@ struct RoutineEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("이름", text: $routine.name)
-                    TextField("설명 (선택)", text: $routine.detail)
+                    TextField(String(localized: "이름"), text: $routine.name)
+                    TextField(String(localized: "설명 (선택)"), text: $routine.detail)
                 }
                 Section {
                     ForEach($routine.steps) { $step in
                         VStack(alignment: .leading, spacing: 8) {
-                            Picker("루디먼트", selection: $step.rudimentID) {
+                            Picker(String(localized: "루디먼트"), selection: $step.rudimentID) {
                                 ForEach(RudimentCategory.allCases) { category in
                                     let items = library.allRudiments.filter { $0.category == category }
                                     if !items.isEmpty {
@@ -182,10 +182,10 @@ struct RoutineEditorView: View {
                                 }
                             }
                             Stepper(value: $step.cycles, in: 1...64) {
-                                LabeledContent("반복", value: "\(step.cycles)회")
+                                LabeledContent(String(localized: "반복"), value: String(localized: "\(step.cycles)회"))
                             }
                             Stepper(value: $step.bpm, in: 20...240, step: 5) {
-                                LabeledContent("템포", value: "\(step.bpm) BPM")
+                                LabeledContent(String(localized: "템포"), value: "\(step.bpm) BPM")
                             }
                         }
                         .padding(.vertical, 4)
@@ -197,17 +197,17 @@ struct RoutineEditorView: View {
                         routine.steps.append(RoutineStep(rudimentID: last?.rudimentID ?? RudimentLibrary.all[0].id,
                                                          cycles: last?.cycles ?? 8, bpm: last?.bpm ?? 80))
                     } label: {
-                        Label("단계 추가", systemImage: "plus.circle")
+                        Label(String(localized: "단계 추가"), systemImage: "plus.circle")
                     }
                 } header: {
-                    Text("단계")
+                    Text(String(localized: "단계"))
                 } footer: {
                     let seconds = routine.duration(using: library.rudiment(id:))
-                    Text("약 \(max(1, Int((seconds / 60).rounded())))분 · 순서를 바꾸려면 편집을 누르세요.")
+                    Text(String(localized: "약 \(max(1, Int((seconds / 60).rounded())))분 · 순서를 바꾸려면 편집을 누르세요."))
                 }
                 if library.customRoutines.contains(where: { $0.id == routine.id }) {
                     Section {
-                        Button("루틴 삭제", role: .destructive) {
+                        Button(String(localized: "루틴 삭제"), role: .destructive) {
                             if controller.selectedRoutine?.id == routine.id {
                                 controller.selectedID = RudimentLibrary.all.first?.id
                             }
@@ -217,20 +217,20 @@ struct RoutineEditorView: View {
                     }
                 }
             }
-            .navigationTitle(library.customRoutines.contains { $0.id == routine.id } ? "루틴 편집" : "새 루틴")
+            .navigationTitle(library.customRoutines.contains { $0.id == routine.id } ? String(localized: "루틴 편집") : String(localized: "새 루틴"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("취소") { dismiss() }
+                    Button(String(localized: "취소")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     EditButton()
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("저장") {
+                    Button(String(localized: "저장")) {
                         var saved = routine
                         let trimmed = saved.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        saved.name = trimmed.isEmpty ? "내 루틴" : trimmed
+                        saved.name = trimmed.isEmpty ? String(localized: "내 루틴") : trimmed
                         library.saveRoutine(saved)
                         controller.selectedID = saved.selectionKey
                         controller.routineDidChange(id: saved.id)

@@ -19,7 +19,7 @@ struct HighwayView: View {
         .frame(height: large ? 380 : 260)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("노트 하이웨이: \(rudiment.stickingText)")
+        .accessibilityLabel(String(localized: "노트 하이웨이: \(rudiment.stickingText)"))
     }
 
     private func draw(in context: GraphicsContext, size: CGSize, playhead: PracticeController.LivePlayhead?) {
@@ -82,7 +82,7 @@ struct HighwayView: View {
                        with: .color(.primary.opacity(0.7)), lineWidth: 3)
 
         if playhead?.isGap == true {
-            context.draw(Text("🔇 혼자 템포 유지").font(.headline).foregroundStyle(.secondary),
+            context.draw(Text(String(localized: "🔇 혼자 템포 유지")).font(.headline).foregroundStyle(.secondary),
                          at: CGPoint(x: size.width / 2, y: 24))
         }
     }

@@ -31,7 +31,7 @@ struct LibraryView: View {
                 routineSection
             }
             if !favorites.isEmpty {
-                Section("즐겨찾기") {
+                Section(String(localized: "즐겨찾기")) {
                     ForEach(favorites) { row($0) }
                 }
             }
@@ -44,7 +44,7 @@ struct LibraryView: View {
                             Button {
                                 sheet = .editor(nil)
                             } label: {
-                                Label("새 루디먼트 만들기", systemImage: "plus.circle")
+                                Label(String(localized: "새 루디먼트 만들기"), systemImage: "plus.circle")
                             }
                         }
                     } header: {
@@ -54,30 +54,30 @@ struct LibraryView: View {
             }
         }
         .listStyle(.sidebar)
-        .searchable(text: $query, prompt: "이름 또는 스티킹 (예: RLRR)")
-        .navigationTitle("루디먼트")
+        .searchable(text: $query, prompt: String(localized: "이름 또는 스티킹 (예: RLRR)"))
+        .navigationTitle(String(localized: "루디먼트"))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     sheet = .editor(nil)
                 } label: {
-                    Label("새 루디먼트", systemImage: "square.and.pencil")
+                    Label(String(localized: "새 루디먼트"), systemImage: "square.and.pencil")
                 }
                 Menu {
-                    Button { sheet = .progress } label: { Label("내 진행 · 배지", systemImage: "rosette") }
-                    Button { sheet = .routineEditor(nil) } label: { Label("새 루틴", systemImage: "list.bullet.rectangle") }
-                    Button { sheet = .stats } label: { Label("연습 기록", systemImage: "chart.bar") }
-                    Button { sheet = .legend } label: { Label("기호 설명", systemImage: "questionmark.circle") }
-                    Button { sheet = .settings } label: { Label("설정", systemImage: "gearshape") }
+                    Button { sheet = .progress } label: { Label(String(localized: "내 진행 · 배지"), systemImage: "rosette") }
+                    Button { sheet = .routineEditor(nil) } label: { Label(String(localized: "새 루틴"), systemImage: "list.bullet.rectangle") }
+                    Button { sheet = .stats } label: { Label(String(localized: "연습 기록"), systemImage: "chart.bar") }
+                    Button { sheet = .legend } label: { Label(String(localized: "기호 설명"), systemImage: "questionmark.circle") }
+                    Button { sheet = .settings } label: { Label(String(localized: "설정"), systemImage: "gearshape") }
                 } label: {
-                    Label("더 보기", systemImage: "ellipsis.circle")
+                    Label(String(localized: "더 보기"), systemImage: "ellipsis.circle")
                 }
             }
         }
-        .confirmationDialog("이 루디먼트를 삭제할까요?", isPresented: Binding(
+        .confirmationDialog(String(localized: "이 루디먼트를 삭제할까요?"), isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), presenting: pendingDelete) { rudiment in
-            Button("삭제", role: .destructive) {
+            Button(String(localized: "삭제"), role: .destructive) {
                 if selection == rudiment.id { selection = RudimentLibrary.all.first?.id }
                 library.deleteCustom(id: rudiment.id)
             }
@@ -87,13 +87,13 @@ struct LibraryView: View {
     private var summarySection: some View {
         Section {
             HStack(spacing: 16) {
-                summaryItem(title: "오늘", value: formatDuration(library.todaySeconds))
+                summaryItem(title: String(localized: "오늘"), value: formatDuration(library.todaySeconds))
                 Divider()
-                summaryItem(title: "연속", value: "\(library.streakDays)일")
+                summaryItem(title: String(localized: "연속"), value: String(localized: "\(library.streakDays)일"))
                 Divider()
-                summaryItem(title: "전체", value: formatDuration(library.totalSeconds))
+                summaryItem(title: String(localized: "전체"), value: formatDuration(library.totalSeconds))
                 Divider()
-                summaryItem(title: "별", value: "★ \(library.totalStars)")
+                summaryItem(title: String(localized: "별"), value: "★ \(library.totalStars)")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
@@ -109,7 +109,7 @@ struct LibraryView: View {
                         .font(.headline.monospacedDigit())
                     ProgressView(value: Double(level.progress), total: Double(max(1, level.needed)))
                     Spacer(minLength: 4)
-                    Label(library.isTodayDailyDone ? "오늘 완료" : "오늘의 챌린지",
+                    Label(library.isTodayDailyDone ? String(localized: "오늘 완료") : String(localized: "오늘의 챌린지"),
                           systemImage: library.isTodayDailyDone ? "checkmark.seal.fill" : "calendar.badge.clock")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(library.isTodayDailyDone ? .green : .orange)
@@ -128,7 +128,7 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(routine.name).font(.body.weight(.medium))
                         let minutes = Int((routine.duration(using: library.rudiment(id:)) / 60).rounded())
-                        Text("\(routine.steps.count)단계 · 약 \(max(1, minutes))분")
+                        Text(String(localized: "\(routine.steps.count)단계 · 약 \(max(1, minutes))분"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -136,21 +136,21 @@ struct LibraryView: View {
                 .tag(Optional(routine.selectionKey))
                 .contextMenu {
                     if !routine.isBuiltIn {
-                        Button { sheet = .routineEditor(routine) } label: { Label("편집", systemImage: "pencil") }
+                        Button { sheet = .routineEditor(routine) } label: { Label(String(localized: "편집"), systemImage: "pencil") }
                         Button(role: .destructive) {
                             if selection == routine.selectionKey { selection = RudimentLibrary.all.first?.id }
                             library.deleteRoutine(id: routine.id)
-                        } label: { Label("삭제", systemImage: "trash") }
+                        } label: { Label(String(localized: "삭제"), systemImage: "trash") }
                     }
                 }
             }
             Button {
                 sheet = .routineEditor(nil)
             } label: {
-                Label("새 루틴 만들기", systemImage: "plus.circle")
+                Label(String(localized: "새 루틴 만들기"), systemImage: "plus.circle")
             }
         } header: {
-            Label("루틴", systemImage: "list.bullet.rectangle")
+            Label(String(localized: "루틴"), systemImage: "list.bullet.rectangle")
         }
     }
 
@@ -184,7 +184,7 @@ struct LibraryView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(.tint.opacity(0.15), in: Capsule())
-                    .accessibilityLabel("최고 \(best) BPM")
+                    .accessibilityLabel(String(localized: "최고 \(best) BPM"))
             }
             if stats.favorite {
                 Image(systemName: "star.fill")
@@ -197,18 +197,18 @@ struct LibraryView: View {
             Button {
                 library.toggleFavorite(rudiment.id)
             } label: {
-                Label(stats.favorite ? "즐겨찾기 해제" : "즐겨찾기", systemImage: stats.favorite ? "star.slash" : "star")
+                Label(stats.favorite ? String(localized: "즐겨찾기 해제") : String(localized: "즐겨찾기"), systemImage: stats.favorite ? "star.slash" : "star")
             }
             Button {
                 sheet = .editor(copyForEditing(rudiment))
             } label: {
-                Label(rudiment.category == .custom ? "편집" : "복사해서 편집", systemImage: "pencil")
+                Label(rudiment.category == .custom ? String(localized: "편집") : String(localized: "복사해서 편집"), systemImage: "pencil")
             }
             if rudiment.category == .custom {
                 Button(role: .destructive) {
                     pendingDelete = rudiment
                 } label: {
-                    Label("삭제", systemImage: "trash")
+                    Label(String(localized: "삭제"), systemImage: "trash")
                 }
             }
         }
@@ -216,7 +216,7 @@ struct LibraryView: View {
             Button {
                 library.toggleFavorite(rudiment.id)
             } label: {
-                Label("즐겨찾기", systemImage: stats.favorite ? "star.slash" : "star")
+                Label(String(localized: "즐겨찾기"), systemImage: stats.favorite ? "star.slash" : "star")
             }
             .tint(.yellow)
         }
@@ -228,7 +228,7 @@ struct LibraryView: View {
         var copy = rudiment
         copy.id = "custom.\(UUID().uuidString)"
         copy.number = nil
-        copy.name = rudiment.name + " (사본)"
+        copy.name = rudiment.name + String(localized: " (사본)")
         copy.category = .custom
         copy.subdivision = RudimentEditorModel.bestSubdivision(for: rudiment.strokes)
         return copy
@@ -239,9 +239,14 @@ func formatDuration(_ seconds: Double) -> String {
     let total = Int(seconds)
     let hours = total / 3600
     let minutes = (total % 3600) / 60
-    if hours > 0 { return "\(hours)시간 \(minutes)분" }
-    if minutes > 0 { return "\(minutes)분" }
-    return "\(total % 60)초"
+    if hours > 0 { return String(localized: "\(hours)시간 \(minutes)분") }
+    if minutes > 0 { return String(localized: "\(minutes)분") }
+    return String(localized: "\(total % 60)초")
+}
+
+/// Locale-aware whole percent, e.g. "90%" or "90 %".
+func percentText(_ fraction: Double) -> String {
+    fraction.formatted(.percent.precision(.fractionLength(0)))
 }
 
 func formatClock(_ seconds: Double) -> String {

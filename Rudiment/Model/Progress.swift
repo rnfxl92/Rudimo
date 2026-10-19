@@ -56,55 +56,55 @@ enum BadgeCatalog {
     private static func ratio(_ value: Double, _ goal: Double) -> Double { min(1, value / goal) }
 
     static let all: [Badge] = [
-        Badge(id: "first-steps", title: "첫 걸음", detail: "처음으로 연습하기", symbol: "figure.walk") {
+        Badge(id: "first-steps", title: String(localized: "첫 걸음"), detail: String(localized: "처음으로 연습하기"), symbol: "figure.walk") {
             ratio($0.totalSeconds, 1)
         },
-        Badge(id: "hour", title: "1시간", detail: "누적 연습 1시간", symbol: "clock") {
+        Badge(id: "hour", title: String(localized: "1시간"), detail: String(localized: "누적 연습 1시간"), symbol: "clock") {
             ratio($0.totalSeconds, 3600)
         },
-        Badge(id: "ten-hours", title: "10시간", detail: "누적 연습 10시간", symbol: "clock.badge.checkmark") {
+        Badge(id: "ten-hours", title: String(localized: "10시간"), detail: String(localized: "누적 연습 10시간"), symbol: "clock.badge.checkmark") {
             ratio($0.totalSeconds, 36_000)
         },
-        Badge(id: "streak-7", title: "일주일 연속", detail: "7일 연속 연습", symbol: "flame") {
+        Badge(id: "streak-7", title: String(localized: "일주일 연속"), detail: String(localized: "7일 연속 연습"), symbol: "flame") {
             ratio(Double($0.streakDays), 7)
         },
-        Badge(id: "streak-30", title: "한 달 연속", detail: "30일 연속 연습", symbol: "flame.fill") {
+        Badge(id: "streak-30", title: String(localized: "한 달 연속"), detail: String(localized: "30일 연속 연습"), symbol: "flame.fill") {
             ratio(Double($0.streakDays), 30)
         },
-        Badge(id: "explorer", title: "탐험가", detail: "루디먼트 10개 연습", symbol: "map") {
+        Badge(id: "explorer", title: String(localized: "탐험가"), detail: String(localized: "루디먼트 10개 연습"), symbol: "map") {
             ratio(Double($0.practicedRudiments), 10)
         },
-        Badge(id: "pas-40", title: "PAS 40 완주", detail: "40개 표준 루디먼트를 모두 연습", symbol: "rosette") {
+        Badge(id: "pas-40", title: String(localized: "PAS 40 완주"), detail: String(localized: "40개 표준 루디먼트를 모두 연습"), symbol: "rosette") {
             ratio(Double($0.practicedPAS), 40)
         },
-        Badge(id: "first-challenge", title: "도전자", detail: "챌린지 처음 완료", symbol: "gamecontroller") {
+        Badge(id: "first-challenge", title: String(localized: "도전자"), detail: String(localized: "챌린지 처음 완료"), symbol: "gamecontroller") {
             ratio(Double($0.challengesPlayed), 1)
         },
-        Badge(id: "three-stars", title: "완벽주의자", detail: "별 3개 받기", symbol: "star.fill") {
+        Badge(id: "three-stars", title: String(localized: "완벽주의자"), detail: String(localized: "별 3개 받기"), symbol: "star.fill") {
             ratio(Double($0.threeStarRudiments), 1)
         },
-        Badge(id: "star-collector", title: "별 수집가", detail: "별 30개 모으기", symbol: "sparkles") {
+        Badge(id: "star-collector", title: String(localized: "별 수집가"), detail: String(localized: "별 30개 모으기"), symbol: "sparkles") {
             ratio(Double($0.totalStars), 30)
         },
-        Badge(id: "ladder-120", title: "120 BPM", detail: "사다리 120 BPM 클리어", symbol: "stairs") {
+        Badge(id: "ladder-120", title: "120 BPM", detail: String(localized: "사다리 120 BPM 클리어"), symbol: "stairs") {
             ratio(Double($0.clearedLadderMaxBPM), 120)
         },
-        Badge(id: "ladder-160", title: "160 BPM", detail: "사다리 160 BPM 클리어", symbol: "hare") {
+        Badge(id: "ladder-160", title: "160 BPM", detail: String(localized: "사다리 160 BPM 클리어"), symbol: "hare") {
             ratio(Double($0.clearedLadderMaxBPM), 160)
         },
-        Badge(id: "real-pad", title: "진짜 스틱", detail: "마이크 챌린지 완료", symbol: "mic.fill") {
+        Badge(id: "real-pad", title: String(localized: "진짜 스틱"), detail: String(localized: "마이크 챌린지 완료"), symbol: "mic.fill") {
             ratio(Double($0.micChallengesPlayed), 1)
         },
-        Badge(id: "routine", title: "루틴 마스터", detail: "루틴 5번 완주", symbol: "list.bullet.rectangle") {
+        Badge(id: "routine", title: String(localized: "루틴 마스터"), detail: String(localized: "루틴 5번 완주"), symbol: "list.bullet.rectangle") {
             ratio(Double($0.routinesCompleted), 5)
         },
-        Badge(id: "daily-7", title: "오늘의 챌린지 7회", detail: "오늘의 챌린지 7번 달성", symbol: "calendar") {
+        Badge(id: "daily-7", title: String(localized: "오늘의 챌린지 7회"), detail: String(localized: "오늘의 챌린지 7번 달성"), symbol: "calendar") {
             ratio(Double($0.dailyCompleted), 7)
         },
-        Badge(id: "composer", title: "작곡가", detail: "나만의 루디먼트 만들기", symbol: "square.and.pencil") {
+        Badge(id: "composer", title: String(localized: "작곡가"), detail: String(localized: "나만의 루디먼트 만들기"), symbol: "square.and.pencil") {
             ratio(Double($0.customRudiments), 1)
         },
-        Badge(id: "level-10", title: "레벨 10", detail: "레벨 10 달성", symbol: "crown") {
+        Badge(id: "level-10", title: String(localized: "레벨 10"), detail: String(localized: "레벨 10 달성"), symbol: "crown") {
             ratio(Double($0.level), 10)
         },
     ]
@@ -151,10 +151,10 @@ struct Celebration: Identifiable, Equatable {
 
     var title: String {
         switch kind {
-        case .badge(let id): "배지 획득: \(BadgeCatalog.all.first { $0.id == id }?.title ?? id)"
-        case .level(let level): "레벨 \(level) 달성!"
-        case .daily: "오늘의 챌린지 완료!"
-        case .routine(let name): "루틴 완주: \(name)"
+        case .badge(let id): String(localized: "배지 획득: \(BadgeCatalog.all.first { $0.id == id }?.title ?? id)")
+        case .level(let level): String(localized: "레벨 \(level) 달성!")
+        case .daily: String(localized: "오늘의 챌린지 완료!")
+        case .routine(let name): String(localized: "루틴 완주: \(name)")
         }
     }
 

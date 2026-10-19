@@ -1,0 +1,71 @@
+{
+  "sourceLanguage": "ko",
+  "strings": {
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "챌린지에서 연습 패드를 치는 소리를 듣고 타이밍을 채점하는 데 마이크를 사용합니다. 소리는 기기 밖으로 전송되거나 저장되지 않습니다."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone is used in challenges to hear your practice pad hits and score your timing. Audio is never stored or sent off the device."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャレンジで練習パッドを叩く音を聞き取り、タイミングを採点するためにマイクを使用します。音声が保存されたり、デバイスの外に送信されたりすることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挑战中使用麦克风聆听你敲击练习垫的声音并为节奏打分。音频不会被保存或发送到设备之外。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挑戰中使用麥克風聆聽你敲擊練習墊的聲音並為節奏評分。音訊不會被儲存或傳送到裝置之外。"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El micrófono se usa en los retos para oír tus golpes en el pad y puntuar tu precisión. El audio nunca se guarda ni sale del dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le micro sert, pendant les défis, à entendre vos coups sur le pad et à noter votre timing. L'audio n'est jamais enregistré ni envoyé hors de l'appareil."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Mikrofon hört in Herausforderungen deine Schläge auf dem Übungspad und bewertet dein Timing. Audio wird nie gespeichert oder vom Gerät gesendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O microfone é usado nos desafios para ouvir suas batidas no pad e avaliar seu timing. O áudio nunca é salvo nem enviado para fora do aparelho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Микрофон используется в испытаниях, чтобы слышать удары по пэду и оценивать точность. Звук не сохраняется и не покидает устройство."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

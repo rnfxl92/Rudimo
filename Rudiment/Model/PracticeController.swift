@@ -297,7 +297,7 @@ final class PracticeController {
         case .granted:
             startGame(mode, input: input)
         case .denied:
-            audioError = "마이크 권한이 꺼져 있어요. 설정 앱 > Rudiment에서 마이크를 허용하거나, 챌린지 입력을 '화면 패드'로 바꿔 주세요."
+            audioError = String(localized: "마이크 권한이 꺼져 있어요. 설정 앱 > Rudiment에서 마이크를 허용하거나, 챌린지 입력을 '화면 패드'로 바꿔 주세요.")
         case .undetermined:
             let token = UUID()
             pendingStart = token
@@ -309,7 +309,7 @@ final class PracticeController {
                 if granted {
                     startGame(mode, input: input)
                 } else {
-                    audioError = "마이크 권한이 없어 마이크 판정을 사용할 수 없어요."
+                    audioError = String(localized: "마이크 권한이 없어 마이크 판정을 사용할 수 없어요.")
                 }
             }
         }
@@ -341,7 +341,7 @@ final class PracticeController {
             }
         } catch {
             stop()
-            audioError = "마이크를 시작할 수 없어요. (\(error.localizedDescription))"
+            audioError = String(localized: "마이크를 시작할 수 없어요. (\(error.localizedDescription))")
         }
     }
 
@@ -424,7 +424,7 @@ final class PracticeController {
         if let routine = activeRoutine {
             // Every step must be playable; otherwise step numbers and completion can't line up.
             guard !routine.steps.isEmpty, routine.missingSteps(using: library.rudiment(id:)).isEmpty else {
-                audioError = "이 루틴에 삭제된 루디먼트가 있어요. 루틴을 편집해서 해당 단계를 바꾸거나 지워 주세요."
+                audioError = String(localized: "이 루틴에 삭제된 루디먼트가 있어요. 루틴을 편집해서 해당 단계를 바꾸거나 지워 주세요.")
                 return
             }
             bpm = scaledBPM(routine.steps[0].bpm)
@@ -444,7 +444,7 @@ final class PracticeController {
                 gameMicrophone = nil
                 discardEngine()
             }
-            audioError = "오디오를 시작할 수 없어요. 다른 앱이 오디오를 사용 중인지 확인해 주세요. (\(error.localizedDescription))"
+            audioError = String(localized: "오디오를 시작할 수 없어요. 다른 앱이 오디오를 사용 중인지 확인해 주세요. (\(error.localizedDescription))")
             return
         }
         isPlaying = true
@@ -519,7 +519,7 @@ final class PracticeController {
     private func handleRouteChange() {
         guard gameMode != nil, hud.input == .microphone else { return }
         stop()
-        audioError = "오디오 연결이 바뀌어서 마이크 챌린지를 멈췄어요. 다시 시작해 주세요."
+        audioError = String(localized: "오디오 연결이 바뀌어서 마이크 챌린지를 멈췄어요. 다시 시작해 주세요.")
     }
 
     private func discardEngine() {

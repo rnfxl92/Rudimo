@@ -21,7 +21,7 @@ struct TapPads: View {
         }
         .frame(height: height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("드럼 패드. 왼쪽 절반은 왼손, 오른쪽 절반은 오른손")
+        .accessibilityLabel(String(localized: "드럼 패드. 왼쪽 절반은 왼손, 오른쪽 절반은 오른손"))
         .accessibilityAddTraits(.allowsDirectInteraction)
     }
 }
@@ -113,7 +113,7 @@ struct MicrophoneListenView: View {
                 }
             }
             .frame(height: 8)
-            Text("연습 패드를 치세요 · 손 구분 없이 타이밍만 채점해요")
+            Text(String(localized: "연습 패드를 치세요 · 손 구분 없이 타이밍만 채점해요"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -125,7 +125,7 @@ struct MicrophoneListenView: View {
             withAnimation(.easeOut(duration: 0.2)) { pulse = false }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("마이크로 듣는 중")
+        .accessibilityLabel(String(localized: "마이크로 듣는 중"))
     }
 
     /// Maps linear level to a 0–1 meter on a -60…0 dB scale.
@@ -166,7 +166,7 @@ struct GameHUDView: View {
                     Text("\(hud.score)")
                         .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(value: Double(hud.score)))
-                    Text("점수").font(.caption2).foregroundStyle(.secondary)
+                    Text(String(localized: "점수")).font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
                 JudgmentFlash(judgment: hud.lastJudgment, serial: hud.judgmentSerial, large: large)
@@ -175,15 +175,15 @@ struct GameHUDView: View {
                     Text("\(hud.combo)")
                         .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
                         .foregroundStyle(hud.combo >= 10 ? Color.orange : Color.primary)
-                    Text("콤보").font(.caption2).foregroundStyle(.secondary)
+                    Text(String(localized: "콤보")).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             ProgressView(value: Double(min(hud.judged, total)), total: Double(max(total, 1)))
                 .tint(.accentColor)
             HStack {
-                Text("정확도 \(Int((hud.accuracy * 100).rounded()))%")
+                Text(String(localized: "정확도 \(percentText(hud.accuracy))"))
                 if hud.input == .microphone {
-                    Label("마이크 · 손 구분 없음", systemImage: "mic.fill")
+                    Label(String(localized: "마이크 · 손 구분 없음"), systemImage: "mic.fill")
                 }
                 Spacer()
                 StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
@@ -210,12 +210,12 @@ private struct JudgmentFlash: View {
                     .font(.system(size: large ? 30 : 22, weight: .black, design: .rounded))
                     .foregroundStyle(color(judgment.grade))
                 if let offset = judgment.offsetMs, judgment.grade != .perfect {
-                    Text(offset < 0 ? "빠름 \(Int(-offset))ms" : "느림 \(Int(offset))ms")
+                    Text(offset < 0 ? String(localized: "빠름 \(Int(-offset))ms") : String(localized: "느림 \(Int(offset))ms"))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Text("준비").font(.headline).foregroundStyle(.secondary)
+                Text(String(localized: "준비")).font(.headline).foregroundStyle(.secondary)
             }
         }
         .scaleEffect(scale)
@@ -249,7 +249,7 @@ struct StarsView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("별 \(stars)개")
+        .accessibilityLabel(String(localized: "별 \(stars)개"))
     }
 }
 
@@ -270,17 +270,17 @@ struct ChallengeResultView: View {
                     Text(headline)
                         .font(.title2.bold())
                     HStack(spacing: 8) {
-                        if outcome.newBestScore { badge("최고 점수!", color: .orange) }
-                        if outcome.newBestStars { badge("별 기록 갱신", color: .yellow) }
-                        if outcome.clearedLadder { badge("\(outcome.bpm) BPM 클리어", color: .green) }
-                        if outcome.completedDaily { badge("오늘의 챌린지 완료", color: .orange) }
+                        if outcome.newBestScore { badge(String(localized: "최고 점수!"), color: .orange) }
+                        if outcome.newBestStars { badge(String(localized: "별 기록 갱신"), color: .yellow) }
+                        if outcome.clearedLadder { badge(String(localized: "\(outcome.bpm) BPM 클리어"), color: .green) }
+                        if outcome.completedDaily { badge(String(localized: "오늘의 챌린지 완료"), color: .orange) }
                     }
 
                     Grid(horizontalSpacing: 24, verticalSpacing: 10) {
                         GridRow {
-                            metric("점수", "\(outcome.score)")
-                            metric("정확도", "\(Int((outcome.accuracy * 100).rounded()))%")
-                            metric("최대 콤보", "\(outcome.maxCombo)")
+                            metric(String(localized: "점수"), "\(outcome.score)")
+                            metric(String(localized: "정확도"), "\(Int((outcome.accuracy * 100).rounded()))%")
+                            metric(String(localized: "최대 콤보"), "\(outcome.maxCombo)")
                         }
                     }
 
@@ -297,7 +297,7 @@ struct ChallengeResultView: View {
                     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
 
                     if outcome.accuracy < ScoreKeeper.ladderPassAccuracy {
-                        Text("정확도 \(Int(ScoreKeeper.ladderPassAccuracy * 100))% 이상이면 다음 템포가 열려요.")
+                        Text(String(localized: "정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -308,7 +308,7 @@ struct ChallengeResultView: View {
                                 dismiss()
                                 controller.startChallenge(bpm: outcome.bpm + PracticeController.ladderStep)
                             } label: {
-                                Label("다음 단계 · \(outcome.bpm + PracticeController.ladderStep) BPM",
+                                Label(String(localized: "다음 단계 · \(outcome.bpm + PracticeController.ladderStep) BPM"),
                                       systemImage: "arrow.up.forward")
                                     .frame(maxWidth: .infinity)
                             }
@@ -318,7 +318,7 @@ struct ChallengeResultView: View {
                             dismiss()
                             controller.startChallenge(bpm: outcome.bpm)
                         } label: {
-                            Label("다시 도전 · \(outcome.bpm) BPM", systemImage: "arrow.counterclockwise")
+                            Label(String(localized: "다시 도전 · \(outcome.bpm) BPM"), systemImage: "arrow.counterclockwise")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
@@ -329,11 +329,11 @@ struct ChallengeResultView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("챌린지 결과")
+            .navigationTitle(String(localized: "챌린지 결과"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("닫기") { dismiss() }
+                    Button(String(localized: "닫기")) { dismiss() }
                 }
             }
         }
@@ -348,10 +348,10 @@ struct ChallengeResultView: View {
 
     private var headline: String {
         switch outcome.stars {
-        case 3: "완벽해요!"
-        case 2: "아주 좋아요"
-        case 1: "클리어"
-        default: "조금만 더!"
+        case 3: String(localized: "완벽해요!")
+        case 2: String(localized: "아주 좋아요")
+        case 1: String(localized: "클리어")
+        default: String(localized: "조금만 더!")
         }
     }
 
@@ -381,7 +381,7 @@ struct CalibrationView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Picker("입력", selection: Binding(get: { controller.settings.challengeInput },
+                Picker(String(localized: "입력"), selection: Binding(get: { controller.settings.challengeInput },
                                                 set: { controller.settings.challengeInput = $0 })) {
                     ForEach(ChallengeInput.allCases) { Text($0.title).tag($0) }
                 }
@@ -389,11 +389,11 @@ struct CalibrationView: View {
                 .disabled(controller.gameMode == .calibration)
 
                 Text(controller.settings.challengeInput == .microphone
-                     ? "클릭 소리에 맞춰 연습 패드를 \(PracticeController.calibrationClicks)번 치세요."
-                     : "클릭 소리에 맞춰 패드를 \(PracticeController.calibrationClicks)번 두드리세요.")
+                     ? String(localized: "클릭 소리에 맞춰 연습 패드를 \(PracticeController.calibrationClicks)번 치세요.")
+                     : String(localized: "클릭 소리에 맞춰 패드를 \(PracticeController.calibrationClicks)번 두드리세요."))
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                Text("기기와 이어폰마다 소리와 터치의 지연이 다릅니다. 측정한 값으로 판정 타이밍을 보정해요.")
+                Text(String(localized: "기기와 이어폰마다 소리와 터치의 지연이 다릅니다. 측정한 값으로 판정 타이밍을 보정해요."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -405,15 +405,15 @@ struct CalibrationView: View {
                         .font(.title.monospacedDigit().bold())
                 } else if let result = controller.calibrationResult {
                     if let offset = result {
-                        Label("보정값 \(Int(offset))ms 적용됨", systemImage: "checkmark.circle.fill")
+                        Label(String(localized: "보정값 \(Int(offset))ms 적용됨"), systemImage: "checkmark.circle.fill")
                             .font(.title3.bold())
                             .foregroundStyle(.green)
                     } else {
-                        Label("탭이 너무 적어요. 다시 시도해 주세요.", systemImage: "exclamationmark.triangle")
+                        Label(String(localized: "탭이 너무 적어요. 다시 시도해 주세요."), systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                 } else {
-                    Text("현재 보정값: \(Int(controller.settings.activeInputOffsetMs))ms")
+                    Text(String(localized: "현재 보정값: \(Int(controller.settings.activeInputOffsetMs))ms"))
                         .foregroundStyle(.secondary)
                 }
 
@@ -430,7 +430,7 @@ struct CalibrationView: View {
                         controller.startCalibration()
                     }
                 } label: {
-                    Text(controller.gameMode == .calibration ? "중지" : "측정 시작")
+                    Text(controller.gameMode == .calibration ? String(localized: "중지") : String(localized: "측정 시작"))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -439,11 +439,11 @@ struct CalibrationView: View {
             }
             .padding()
             .frame(maxWidth: 560)
-            .navigationTitle("입력 지연 보정")
+            .navigationTitle(String(localized: "입력 지연 보정"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("완료") {
+                    Button(String(localized: "완료")) {
                         controller.stop()
                         dismiss()
                     }

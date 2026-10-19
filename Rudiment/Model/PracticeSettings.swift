@@ -11,8 +11,8 @@ enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .touch: "화면 패드"
-        case .microphone: "마이크"
+        case .touch: String(localized: "화면 패드")
+        case .microphone: String(localized: "마이크")
         }
     }
 }
@@ -24,8 +24,8 @@ enum NotationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .sticking: "스티킹"
-        case .highway: "하이웨이"
+        case .sticking: String(localized: "스티킹")
+        case .highway: String(localized: "하이웨이")
         }
     }
 }

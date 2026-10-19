@@ -124,7 +124,7 @@ public final class PracticeEngine: @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw NSError(domain: "Rudiment", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "마이크 입력을 찾을 수 없어요."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "마이크 입력을 찾을 수 없어요.")])
         }
         let tap = MicrophoneTap(sampleRate: format.sampleRate, sensitivity: sensitivity,
                                 inputLatency: AVAudioSession.sharedInstance().inputLatency, handler: handler)

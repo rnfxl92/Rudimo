@@ -7,12 +7,12 @@ public enum GrooveStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .off: "없음"
-        case .rock: "록"
-        case .funk: "펑크"
-        case .shuffle: "셔플"
-        case .hiphop: "힙합"
-        case .march: "마칭"
+        case .off: String(localized: "없음")
+        case .rock: String(localized: "록")
+        case .funk: String(localized: "펑크")
+        case .shuffle: String(localized: "셔플")
+        case .hiphop: String(localized: "힙합")
+        case .march: String(localized: "마칭")
         }
     }
 

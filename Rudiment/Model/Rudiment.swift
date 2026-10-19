@@ -8,12 +8,12 @@ enum RudimentCategory: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .rolls: "롤 (Roll)"
-        case .diddles: "디들 (Diddle)"
-        case .flams: "플램 (Flam)"
-        case .drags: "드래그 (Drag)"
-        case .warmups: "워밍업 · 악센트"
-        case .custom: "내 루디먼트"
+        case .rolls: String(localized: "롤 (Roll)")
+        case .diddles: String(localized: "디들 (Diddle)")
+        case .flams: String(localized: "플램 (Flam)")
+        case .drags: String(localized: "드래그 (Drag)")
+        case .warmups: String(localized: "워밍업 · 악센트")
+        case .custom: String(localized: "내 루디먼트")
         }
     }
 

@@ -16,18 +16,18 @@ enum EditorTool: String, CaseIterable, Identifiable {
         switch self {
         case .right: "R"
         case .left: "L"
-        case .rest: "쉼표"
+        case .rest: String(localized: "쉼표")
         case .accent: ">"
-        case .flam: "플램"
-        case .drag: "드래그"
-        case .buzz: "버즈"
+        case .flam: String(localized: "플램")
+        case .drag: String(localized: "드래그")
+        case .buzz: String(localized: "버즈")
         }
     }
 }
 
 struct RudimentEditorModel: Equatable {
     static let subdivisions: [(value: Int, title: String)] = [
-        (2, "8분"), (3, "셋잇단"), (4, "16분"), (6, "6잇단"), (8, "32분"),
+        (2, String(localized: "8분")), (3, String(localized: "셋잇단")), (4, String(localized: "16분")), (6, String(localized: "6잇단")), (8, String(localized: "32분")),
     ]
 
     var id: String
@@ -140,7 +140,7 @@ struct RudimentEditorModel: Equatable {
             return Stroke(tick: index * step, hand: hand, accent: cell.accent, ornament: cell.ornament)
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Rudiment(id: id, number: nil, name: trimmed.isEmpty ? "내 루디먼트" : trimmed,
+        return Rudiment(id: id, number: nil, name: trimmed.isEmpty ? String(localized: "내 루디먼트") : trimmed,
                         category: .custom, beats: beats, strokes: strokes,
                         defaultTempo: defaultTempo, subdivision: subdivision)
     }

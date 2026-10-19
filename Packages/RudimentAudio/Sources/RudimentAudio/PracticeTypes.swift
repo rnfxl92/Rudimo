@@ -7,9 +7,9 @@ public enum HandMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .both: "양손"
-        case .rightOnly: "오른손만"
-        case .leftOnly: "왼손만"
+        case .both: String(localized: "양손")
+        case .rightOnly: String(localized: "오른손만")
+        case .leftOnly: String(localized: "왼손만")
         }
     }
 
@@ -29,10 +29,10 @@ public enum MetronomeSound: String, Codable, CaseIterable, Identifiable, Sendabl
 
     public var title: String {
         switch self {
-        case .click: "클릭"
-        case .woodblock: "우드블록"
-        case .beep: "비프"
-        case .hihat: "하이햇"
+        case .click: String(localized: "클릭")
+        case .woodblock: String(localized: "우드블록")
+        case .beep: String(localized: "비프")
+        case .hihat: String(localized: "하이햇")
         }
     }
 }
@@ -44,9 +44,9 @@ public enum AccelMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .toTarget: "목표까지"
-        case .pingPong: "왕복"
-        case .free: "자유 (계속 증가)"
+        case .toTarget: String(localized: "목표까지")
+        case .pingPong: String(localized: "왕복")
+        case .free: String(localized: "자유 (계속 증가)")
         }
     }
 }

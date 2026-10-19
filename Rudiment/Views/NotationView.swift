@@ -51,7 +51,7 @@ struct NotationView: View {
         }
         .animation(.easeOut(duration: 0.08), value: current)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("스티킹: \(rudiment.stickingText)")
+        .accessibilityLabel(String(localized: "스티킹: \(rudiment.stickingText)"))
     }
 
     private func beatCell(_ beat: Int, current: Int?) -> some View {

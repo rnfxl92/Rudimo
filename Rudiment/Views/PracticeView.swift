@@ -17,8 +17,8 @@ struct PracticeView: View {
             if let rudiment = controller.activeRudiment {
                 content(rudiment)
             } else {
-                ContentUnavailableView("루디먼트를 선택하세요", systemImage: "music.note.list",
-                                       description: Text("왼쪽 목록에서 연습할 루디먼트를 고르세요."))
+                ContentUnavailableView(String(localized: "루디먼트를 선택하세요"), systemImage: "music.note.list",
+                                       description: Text(String(localized: "왼쪽 목록에서 연습할 루디먼트를 고르세요.")))
             }
         }
         .sheet(isPresented: $showOptions) {
@@ -44,7 +44,7 @@ struct PracticeView: View {
                     if isRegular {
                         ChallengeInputView(height: 260)
                         if controller.hud.input == .touch {
-                            Text("패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요")
+                            Text(String(localized: "패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -108,12 +108,12 @@ struct PracticeView: View {
                     library.toggleFavorite(rudiment.id)
                 } label: {
                     let favorite = library.stats(for: rudiment.id).favorite
-                    Label("즐겨찾기", systemImage: favorite ? "star.fill" : "star")
+                    Label(String(localized: "즐겨찾기"), systemImage: favorite ? "star.fill" : "star")
                 }
                 Button {
                     showOptions = true
                 } label: {
-                    Label("연습 옵션", systemImage: "slider.horizontal.3")
+                    Label(String(localized: "연습 옵션"), systemImage: "slider.horizontal.3")
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
@@ -127,7 +127,7 @@ struct PracticeView: View {
                 if let number = rudiment.number {
                     Text("PAS #\(number)")
                 }
-                Text("\(rudiment.beats)박 반복")
+                Text(String(localized: "\(rudiment.beats)박 반복"))
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -140,9 +140,9 @@ struct PracticeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "shuffle")
                     if let next = controller.nextRudiment, controller.isPlaying {
-                        Text("다음: \(next.name)")
+                        Text(String(localized: "다음: \(next.name)"))
                     } else {
-                        Text("랜덤 모드 · \(controller.settings.random.everyCycles)회마다 변경")
+                        Text(String(localized: "랜덤 모드 · \(controller.settings.random.everyCycles)회마다 변경"))
                     }
                 }
                 .font(.subheadline)
@@ -159,7 +159,7 @@ struct PracticeView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 if controller.flipped {
-                    Label("왼손 리드", systemImage: "arrow.left.arrow.right")
+                    Label(String(localized: "왼손 리드"), systemImage: "arrow.left.arrow.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Hand.left.color)
                 }
@@ -169,17 +169,17 @@ struct PracticeView: View {
                         .foregroundStyle(.secondary)
                 }
                 if bar?.isGap == true {
-                    Label("혼자 유지", systemImage: "speaker.slash")
+                    Label(String(localized: "혼자 유지"), systemImage: "speaker.slash")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                 }
                 Spacer()
                 if controller.isPlaying {
-                    Text("반복 \(playback.cycle + 1)")
+                    Text(String(localized: "반복 \(playback.cycle + 1)"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Picker("표기", selection: Binding(get: { controller.settings.notationStyle },
+                Picker(String(localized: "표기"), selection: Binding(get: { controller.settings.notationStyle },
                                                 set: { controller.settings.notationStyle = $0 })) {
                     ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
                 }
@@ -221,11 +221,11 @@ struct PracticeView: View {
             Image(systemName: "figure.stand")
                 .font(.title2)
             VStack(alignment: .leading) {
-                Text("자세를 확인하세요").font(.headline)
-                Text("어깨 힘을 빼고, 손목과 스틱 높이를 점검하세요.").font(.caption)
+                Text(String(localized: "자세를 확인하세요")).font(.headline)
+                Text(String(localized: "어깨 힘을 빼고, 손목과 스틱 높이를 점검하세요.")).font(.caption)
             }
             Spacer()
-            Button("확인") { controller.dismissPostureReminder() }
+            Button(String(localized: "확인")) { controller.dismissPostureReminder() }
                 .buttonStyle(.borderedProminent)
         }
         .padding()
@@ -273,7 +273,7 @@ struct TempoPanel: View {
 
             Slider(value: Binding(get: { Double(controller.bpm) }, set: { controller.bpm = Int($0.rounded()) }),
                    in: SequencerCore.minBPM...SequencerCore.maxBPM, step: 1) {
-                Text("템포")
+                Text(String(localized: "템포"))
             } minimumValueLabel: {
                 Text("\(Int(SequencerCore.minBPM))").font(.caption2)
             } maximumValueLabel: {
@@ -283,12 +283,12 @@ struct TempoPanel: View {
             if let rudiment = controller.selectedRudiment {
                 let stats = library.stats(for: rudiment.id)
                 HStack {
-                    statPill("기본", value: rudiment.defaultTempo) { controller.resetToDefaultTempo() }
+                    statPill(String(localized: "기본"), value: rudiment.defaultTempo) { controller.resetToDefaultTempo() }
                     if let last = stats.lastBPM {
-                        statPill("최근", value: last) { controller.bpm = last }
+                        statPill(String(localized: "최근"), value: last) { controller.bpm = last }
                     }
                     if let best = stats.bestBPM {
-                        statPill("최고", value: best) { controller.bpm = best }
+                        statPill(String(localized: "최고"), value: best) { controller.bpm = best }
                     }
                 }
             }
@@ -297,8 +297,8 @@ struct TempoPanel: View {
                 let accel = controller.settings.accel
                 Label {
                     Text(accel.mode == .free
-                         ? "가속: \(accel.startBPM)부터 \(accel.everyCycles)회마다 +\(accel.stepBPM)"
-                         : "가속: \(accel.startBPM) → \(accel.targetBPM) · \(accel.everyCycles)회마다 ±\(accel.stepBPM)")
+                         ? String(localized: "가속: \(accel.startBPM)부터 \(accel.everyCycles)회마다 +\(accel.stepBPM)")
+                         : String(localized: "가속: \(accel.startBPM) → \(accel.targetBPM) · \(accel.everyCycles)회마다 ±\(accel.stepBPM)"))
                 } icon: {
                     Image(systemName: "speedometer")
                 }
@@ -359,40 +359,40 @@ struct QuickOptionsPanel: View {
     var body: some View {
         @Bindable var controller = controller
         VStack(spacing: 12) {
-            Picker("손", selection: $controller.settings.handMode) {
+            Picker(String(localized: "손"), selection: $controller.settings.handMode) {
                 ForEach(HandMode.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
 
             HStack {
-                Label("반주", systemImage: "music.note.house")
+                Label(String(localized: "반주"), systemImage: "music.note.house")
                     .font(.subheadline.weight(.medium))
                 Spacer()
-                Picker("반주", selection: $controller.settings.groove) {
+                Picker(String(localized: "반주"), selection: $controller.settings.groove) {
                     ForEach(GrooveStyle.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.menu)
             }
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                toggleTile("메트로놈", systemImage: "metronome", isOn: $controller.settings.metronomeOn)
-                toggleTile("드럼 소리", systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
-                toggleTile("가속 모드", systemImage: "speedometer", isOn: $controller.settings.accel.enabled)
-                toggleTile("랜덤", systemImage: "shuffle", isOn: $controller.settings.random.enabled)
-                toggleTile("자동 좌우 전환", systemImage: "arrow.left.arrow.right.circle",
+                toggleTile(String(localized: "메트로놈"), systemImage: "metronome", isOn: $controller.settings.metronomeOn)
+                toggleTile(String(localized: "드럼 소리"), systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
+                toggleTile(String(localized: "가속 모드"), systemImage: "speedometer", isOn: $controller.settings.accel.enabled)
+                toggleTile(String(localized: "랜덤"), systemImage: "shuffle", isOn: $controller.settings.random.enabled)
+                toggleTile(String(localized: "자동 좌우 전환"), systemImage: "arrow.left.arrow.right.circle",
                            isOn: Binding(get: { controller.settings.autoFlipEvery > 0 },
                                          set: { controller.settings.autoFlipEvery = $0 ? 4 : 0 }))
-                toggleTile("카운트인", systemImage: "4.circle",
+                toggleTile(String(localized: "카운트인"), systemImage: "4.circle",
                            isOn: Binding(get: { controller.settings.countInBeats > 0 },
                                          set: { controller.settings.countInBeats = $0 ? 4 : 0 }))
-                toggleTile("갭 클릭", systemImage: "speaker.slash",
+                toggleTile(String(localized: "갭 클릭"), systemImage: "speaker.slash",
                            isOn: $controller.settings.gapClick.enabled)
             }
 
             Button {
                 showOptions = true
             } label: {
-                Label("모든 연습 옵션", systemImage: "slider.horizontal.3")
+                Label(String(localized: "모든 연습 옵션"), systemImage: "slider.horizontal.3")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -411,7 +411,7 @@ struct QuickOptionsPanel: View {
         }
         .buttonStyle(.bordered)
         .tint(isOn.wrappedValue ? .accentColor : .secondary)
-        .accessibilityValue(isOn.wrappedValue ? "켜짐" : "꺼짐")
+        .accessibilityValue(isOn.wrappedValue ? String(localized: "켜짐") : String(localized: "꺼짐"))
     }
 }
 
@@ -427,12 +427,12 @@ struct ChallengeCard: View {
         let ladder = controller.ladderTarget(for: rudiment)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("챌린지", systemImage: "gamecontroller.fill")
+                Label(String(localized: "챌린지"), systemImage: "gamecontroller.fill")
                     .font(.headline)
                 Spacer()
                 StarsView(stars: stats.bestStars ?? 0, size: 16)
             }
-            Picker("입력", selection: Binding(get: { controller.settings.challengeInput },
+            Picker(String(localized: "입력"), selection: Binding(get: { controller.settings.challengeInput },
                                             set: { controller.settings.challengeInput = $0 })) {
                 ForEach(ChallengeInput.allCases) { input in
                     Label(input.title, systemImage: input == .microphone ? "mic" : "hand.tap").tag(input)
@@ -440,30 +440,30 @@ struct ChallengeCard: View {
             }
             .pickerStyle(.segmented)
             HStack(spacing: 16) {
-                record("최고 점수", stats.bestScore.map(String.init) ?? "–")
-                record("최고 정확도", stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
-                record("클리어 BPM", stats.ladderBPM.map(String.init) ?? "–")
+                record(String(localized: "최고 점수"), stats.bestScore.map(String.init) ?? "–")
+                record(String(localized: "최고 정확도"), stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                record(String(localized: "클리어 BPM"), stats.ladderBPM.map(String.init) ?? "–")
             }
             HStack(spacing: 10) {
                 Button {
                     controller.startChallenge(bpm: ladder)
                 } label: {
-                    Label("사다리 \(ladder) BPM", systemImage: "stairs")
+                    Label(String(localized: "사다리 \(ladder) BPM"), systemImage: "stairs")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 Button {
                     controller.startChallenge()
                 } label: {
-                    Text("지금 템포 (\(controller.bpm))")
+                    Text(String(localized: "지금 템포 (\(controller.bpm))"))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
             }
             .controlSize(.large)
             Text(controller.settings.challengeInput == .microphone
-                 ? "\(PracticeController.challengeBeats)박 동안 실제 연습 패드를 치면 마이크로 타이밍을 채점해요. 스피커보다 이어폰을 쓰면 더 정확해요."
-                 : "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 90% 이상이면 다음 템포가 열려요.")
+                 ? String(localized: "\(PracticeController.challengeBeats)박 동안 실제 연습 패드를 치면 마이크로 타이밍을 채점해요. 스피커보다 이어폰을 쓰면 더 정확해요.")
+                 : String(localized: "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -492,7 +492,7 @@ struct TransportBar: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(formatClock(controller.sessionSeconds))
                     .font(.headline.monospacedDigit())
-                Text("이번 세션")
+                Text(String(localized: "이번 세션"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -510,7 +510,7 @@ struct TransportBar: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
             .tint(controller.flipped ? Hand.left.color : .secondary)
-            .accessibilityLabel(controller.flipped ? "왼손 리드" : "오른손 리드")
+            .accessibilityLabel(controller.flipped ? String(localized: "왼손 리드") : String(localized: "오른손 리드"))
             .keyboardShortcut("f", modifiers: .command)
 
             Button {
@@ -523,7 +523,7 @@ struct TransportBar: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.circle)
-            .accessibilityLabel(controller.isPlaying ? "정지" : "재생")
+            .accessibilityLabel(controller.isPlaying ? String(localized: "정지") : String(localized: "재생"))
             .keyboardShortcut(.space, modifiers: [])
 
             Button {
@@ -536,14 +536,14 @@ struct TransportBar: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
             .tint(controller.settings.metronomeOn ? .accentColor : .secondary)
-            .accessibilityLabel("메트로놈")
+            .accessibilityLabel(String(localized: "메트로놈"))
 
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(Int(controller.playback.bpm > 0 && controller.isPlaying ? controller.playback.bpm : Double(controller.bpm)))")
                     .font(.headline.monospacedDigit())
-                Text("재생 BPM")
+                Text(String(localized: "재생 BPM"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

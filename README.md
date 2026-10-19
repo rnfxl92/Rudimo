@@ -34,6 +34,15 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
   - ⌘T: 탭 템포
   - ⌘F: 좌우 전환
 
+## 다국어
+
+한국어, English, 日本語, 简体中文, 繁體中文, Español, Français, Deutsch, Português (Brasil), Русский를 지원해요. 지원하지 않는 언어를 쓰는 기기에서는 영어로 표시돼요.
+
+- 화면 문구는 `String(localized: "한국어 원문")`으로 쓰고, 번역은 `Rudiment/Localizable.xcstrings`(String Catalog)에 있어요. 마이크 권한 문구는 `Rudiment/InfoPlist.xcstrings`에 있어요.
+- 문구를 추가하거나 바꾼 뒤에는 `python3 Scripts/check_localizations.py`를 실행해 누락된 번역과 형식 지정자(`%lld`, `%@`) 불일치를 확인하세요.
+- 문구 안에 들어가는 문자열 값은 스크립트의 `STRING_EXPRS`에 추가해야 해요. 정수는 `%lld`, 문자열은 `%@`로 키가 만들어져요.
+- 루디먼트 이름(Single Paradiddle 등)은 국제적으로 쓰이는 영어 명칭이라 번역하지 않아요.
+
 ## 빌드
 
 `Rudiment.xcodeproj`를 열고 `Rudiment` 스킴을 실행하세요. 테스트는 `RudimentTests`에 있습니다.

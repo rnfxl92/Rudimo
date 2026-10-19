@@ -64,9 +64,9 @@ struct ContentView: View {
             CelebrationBanner()
                 .animation(.spring(duration: 0.35), value: library.celebrations.first?.id)
         }
-        .alert("오디오 오류", isPresented: Binding(get: { controller.audioError != nil },
+        .alert(String(localized: "오디오 오류"), isPresented: Binding(get: { controller.audioError != nil },
                                               set: { if !$0 { controller.audioError = nil } })) {
-            Button("확인", role: .cancel) {}
+            Button(String(localized: "확인"), role: .cancel) {}
         } message: {
             Text(controller.audioError ?? "")
         }
