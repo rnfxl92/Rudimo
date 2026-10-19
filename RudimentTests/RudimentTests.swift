@@ -514,3 +514,175 @@ final class RealtimeBridgeTests: XCTestCase {
         release.signal()
     }
 }
+
+final class OnsetDetectorTests: XCTestCase {
+    private let rate = 48_000.0
+
+    /// Background noise plus decaying noise bursts ("pad hits") at the given times.
+    private func signal(seconds: Double, hits: [(time: Double, amplitude: Float)], noise: Float = 0.002,
+                        decay: Double = 0.015) -> [Float] {
+        var out = [Float](repeating: 0, count: Int(seconds * rate))
+        var state: UInt32 = 12345
+        func rnd() -> Float {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return Float(Int32(bitPattern: state)) / Float(Int32.max)
+        }
+        for i in out.indices { out[i] = rnd() * noise }
+        for hit in hits {
+            let start = Int(hit.time * rate)
+            for i in 0..<Int(0.12 * rate) where start + i < out.count {
+                out[start + i] += rnd() * hit.amplitude * Float(exp(-Double(i) / rate / decay))
+            }
+        }
+        return out
+    }
+
+    private func detect(_ samples: [Float], sensitivity: Double = 0.6, chunk: Int = 512) -> [Double] {
+        var detector = OnsetDetector(sampleRate: rate, sensitivity: sensitivity)
+        var onsets: [OnsetDetector.Onset] = []
+        var start = 0
+        while start < samples.count {
+            let end = min(samples.count, start + chunk)
+            onsets += detector.process(Array(samples[start..<end]))
+            start = end
+        }
+        return onsets.map { Double($0.sample) / rate }
+    }
+
+    func testDetectsSixteenthNotesAccurately() {
+        let times = (0..<16).map { 0.5 + Double($0) * 0.125 }   // 16ths at 120 BPM
+        let found = detect(signal(seconds: 3, hits: times.map { ($0, 0.5) }))
+        XCTAssertEqual(found.count, times.count)
+        for (a, b) in zip(found, times) {
+            XCTAssertEqual(a, b, accuracy: 0.003)
+        }
+    }
+
+    func testFlamYieldsOneOnsetAtTheMainStroke() {
+        let found = detect(signal(seconds: 1.5, hits: [(0.5, 0.12), (0.528, 0.6)]))
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first ?? 0, 0.528, accuracy: 0.004)
+    }
+
+    func testIgnoresBackgroundNoiseAndQuietTapsAtLowSensitivity() {
+        XCTAssertTrue(detect(signal(seconds: 2, hits: [], noise: 0.01)).isEmpty)
+        XCTAssertTrue(detect(signal(seconds: 2, hits: [(0.5, 0.02)]), sensitivity: 0.1).isEmpty)
+        XCTAssertEqual(detect(signal(seconds: 2, hits: [(0.5, 0.02)]), sensitivity: 0.9).count, 1)
+    }
+
+    func testFastThirtySecondsAt100BPM() {
+        let times = (0..<16).map { 0.5 + Double($0) * 0.075 }   // 32nds at 100 BPM
+        let found = detect(signal(seconds: 2.5, hits: times.map { ($0, 0.5) }, decay: 0.01))
+        XCTAssertEqual(found.count, times.count)
+    }
+
+    func testSustainedThirtySecondsAt120BPM() {
+        let times = (0..<16).map { 0.5 + Double($0) * 0.0625 }  // 32nds at 120 BPM, ringing pad
+        let found = detect(signal(seconds: 2.5, hits: times.map { ($0, 0.5) }, decay: 0.015))
+        XCTAssertEqual(found.count, times.count)
+    }
+
+    func testRecoversWhenNoiseStartsMidRun() {
+        var s = signal(seconds: 4, hits: (0..<16).map { (0.3 + Double($0) * 0.22, 0.5) })
+        var state: UInt32 = 99
+        for i in Int(1.0 * rate)..<s.count {   // ±0.02 room noise from 1 s on
+            state = state &* 1_664_525 &+ 1_013_904_223
+            s[i] += Float(Int32(bitPattern: state)) / Float(Int32.max) * 0.02
+        }
+        XCTAssertEqual(detect(s).count, 16)
+    }
+
+    func testNoiseFromTheStart() {
+        let hits = (0..<16).map { (0.6 + Double($0) * 0.2, Float(0.5)) }
+        XCTAssertEqual(detect(signal(seconds: 4, hits: hits, noise: 0.02)).count, 16)
+    }
+
+    func testDragYieldsOneOnsetAtTheMainStroke() {
+        // Grace notes at the sequencer's drag offsets, nearly as loud as the main stroke.
+        let main = 0.6
+        let hits: [(time: Double, amplitude: Float)] = [
+            (main - SequencerCore.dragGraceSeconds.0, 0.4), (main - SequencerCore.dragGraceSeconds.1, 0.4), (main, 0.5),
+        ]
+        let found = detect(signal(seconds: 1.5, hits: hits))
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first ?? 0, main, accuracy: 0.004)
+    }
+
+    func testAccentsAndGhostNotes() {
+        let times = (0..<16).map { 0.5 + Double($0) * 0.125 }
+        let hits = times.enumerated().map { ($0.element, Float($0.offset.isMultiple(of: 4) ? 0.8 : 0.08)) }
+        XCTAssertEqual(detect(signal(seconds: 3, hits: hits)).count, 16)
+    }
+
+    func testChunkSizeDoesNotChangeResults() {
+        let s = signal(seconds: 2, hits: [(0.3, 0.4), (0.7, 0.2), (0.71, 0.5), (1.2, 0.3)])
+        XCTAssertEqual(detect(s, chunk: 64), detect(s, chunk: 4800))
+    }
+}
+
+final class MicrophoneJudgingTests: XCTestCase {
+    func testMicrophoneModeIgnoresHandsAndStrays() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.penalizeStrays = false
+        keeper.add([ExpectedNote(time: 1000, hand: .left, accent: false, strokeIndex: 0, cycle: 0),
+                    ExpectedNote(time: 1500, hand: .right, accent: false, strokeIndex: 1, cycle: 0)])
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1005)?.grade, .perfect)
+        XCTAssertNil(keeper.tap(hand: nil, at: 1250))       // room noise between notes
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1540)?.grade, .good)
+        XCTAssertEqual(keeper.accuracy, (1 + 0.7) / 2, accuracy: 1e-9)
+    }
+
+    func testMicrophoneSettingsDefaultForOldData() throws {
+        let old = #"{"inputOffsetMs":40}"#
+        let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(settings.challengeInput, .touch)
+        XCTAssertEqual(settings.micOffsetMs, 0)
+        XCTAssertTrue(settings.micEchoCancellation)
+        XCTAssertEqual(settings.activeInputOffsetMs, 40)
+    }
+
+    /// End to end: the sequencer's expected notes judged against detector onsets of a synthetic
+    /// recording of those same strokes, mapped through sample time.
+    func testDetectorOnsetsMatchSequencerNotes() throws {
+        let rate = 48_000.0
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 16 })
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.patterns = [SequencerPattern(rudiment)]
+        core.bpm = 100
+        core.countInBeats = 4   // as in the app; the detector also settles during the count-in
+        core.stopAfterCycles = 4
+        core.logExpected = true
+        core.start()
+        var left = [Float](repeating: 0, count: 512)
+        var right = left
+        var expected: [ExpectedNote] = []
+        for _ in 0..<Int(8 * rate / 512) {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 512, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            expected += core.drainExpected()
+        }
+        XCTAssertEqual(expected.count, 32)
+        // "Record" a player hitting each note 12 ms late.
+        var recording = [Float](repeating: 0, count: Int(10 * rate))
+        for note in expected {
+            let start = Int(note.time) + Int(0.012 * rate)
+            for i in 0..<Int(0.05 * rate) where start + i < recording.count {
+                recording[start + i] += (i.isMultiple(of: 2) ? 0.5 : -0.5) * Float(exp(-Double(i) / rate / 0.01))
+            }
+        }
+        var detector = OnsetDetector(sampleRate: rate)
+        let onsets = detector.process(recording)
+        var keeper = ScoreKeeper(sampleRate: rate)
+        keeper.checkHands = false
+        keeper.penalizeStrays = false
+        keeper.add(expected)
+        for onset in onsets { _ = keeper.tap(hand: nil, at: Double(onset.sample)) }
+        _ = keeper.expire(before: .infinity)
+        XCTAssertEqual(keeper.counts[.perfect], 32)
+        XCTAssertEqual(keeper.medianOffsetMs ?? 0, 12, accuracy: 2)
+    }
+}

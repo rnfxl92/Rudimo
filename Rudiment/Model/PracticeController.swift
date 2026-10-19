@@ -20,6 +20,12 @@ struct GameHUD: Equatable {
     /// Increments with every judgment so the UI can re-trigger its flash animation.
     var judgmentSerial = 0
     var calibrationTaps = 0
+    /// Input used by the running game.
+    var input: ChallengeInput = .touch
+    /// Microphone input level, 0–1 (only with microphone input).
+    var micLevel: Float = 0
+    /// Increments with every hit the microphone detects.
+    var micHits = 0
 }
 
 /// Main-thread state for the practice screen. Bridges SwiftUI and the audio engine.
@@ -34,6 +40,9 @@ final class PracticeController {
             settings.save()
             if settings.metronomeSound != oldValue.metronomeSound {
                 engine?.setMetronomeSound(settings.metronomeSound)
+            }
+            if settings.micSensitivity != oldValue.micSensitivity {
+                engine?.setMicrophoneSensitivity(settings.micSensitivity)
             }
             if settings.random != oldValue.random {
                 pushPatterns()
@@ -90,8 +99,13 @@ final class PracticeController {
     static let challengeBeats = 32
     static let calibrationClicks = 16
     static let ladderStep = 5
+    static let microphoneJudgeDelay = 0.3
 
     @ObservationIgnored private var scoreKeeper: ScoreKeeper?
+    /// Microphone configuration of the running game; nil for touch input and plain practice.
+    @ObservationIgnored private var gameMicrophone: MicrophoneOptions?
+    /// Identifies a game start waiting for microphone permission; cleared by `stop()`.
+    @ObservationIgnored private var pendingStart: UUID?
     @ObservationIgnored private var challengeRudimentID: String?
 
     @ObservationIgnored private var engine: PracticeEngine?
@@ -179,25 +193,83 @@ final class PracticeController {
     }
 
     private func beginGame(_ mode: GameMode) {
-        let engine = makeEngineIfNeeded()
+        let input = settings.challengeInput
+        guard input == .microphone else {
+            startGame(mode, input: input)
+            return
+        }
+        switch MicrophonePermission.current {
+        case .granted:
+            startGame(mode, input: input)
+        case .denied:
+            audioError = "마이크 권한이 꺼져 있어요. 설정 앱 > Rudiment에서 마이크를 허용하거나, 챌린지 입력을 '화면 패드'로 바꿔 주세요."
+        case .undetermined:
+            let token = UUID()
+            pendingStart = token
+            Task {
+                let granted = await MicrophonePermission.request()
+                // The user may have dismissed the screen or started something else meanwhile.
+                guard pendingStart == token else { return }
+                pendingStart = nil
+                if granted {
+                    startGame(mode, input: input)
+                } else {
+                    audioError = "마이크 권한이 없어 마이크 판정을 사용할 수 없어요."
+                }
+            }
+        }
+    }
+
+    private func startGame(_ mode: GameMode, input: ChallengeInput) {
+        let microphone = input == .microphone ? MicrophoneOptions(echoCancellation: settings.micEchoCancellation) : nil
+        let engine = makeEngineIfNeeded(microphone: microphone)
+        gameMicrophone = microphone
         var keeper = ScoreKeeper(sampleRate: engine.sampleRate)
         if mode == .calibration {
             keeper.checkHands = false
             keeper.windows.ok = 0.3
         }
+        if input == .microphone {
+            // The microphone can't tell hands apart and also hears the room.
+            keeper.checkHands = false
+            keeper.penalizeStrays = false
+        }
         scoreKeeper = keeper
         hud = GameHUD()
+        hud.input = input
         gameMode = mode
         play()
+        guard isPlaying, input == .microphone else { return }
+        do {
+            try engine.startMicrophone(sensitivity: settings.micSensitivity) { [weak self] events in
+                self?.handleMicrophone(events)
+            }
+        } catch {
+            stop()
+            audioError = "마이크를 시작할 수 없어요. (\(error.localizedDescription))"
+        }
     }
 
     /// A pad tap. `timestamp` uses the host clock (`UITouch.timestamp` / `CACurrentMediaTime`).
     func padTap(_ hand: Hand, timestamp: TimeInterval = CACurrentMediaTime()) {
         padHits[hand, default: 0] += 1
+        guard hud.input == .touch else { return }
+        judgeHit(hand: hand, hostSeconds: timestamp - settings.inputOffsetMs / 1000)
+    }
+
+    private func handleMicrophone(_ events: MicrophoneEvents) {
+        guard gameMode != nil, hud.input == .microphone else { return }
+        hud.micLevel = events.level
+        for host in events.hitHostTimes {
+            hud.micHits += 1
+            judgeHit(hand: nil, hostSeconds: host - settings.micOffsetMs / 1000)
+        }
+    }
+
+    private func judgeHit(hand: Hand?, hostSeconds: Double) {
         guard let engine, isPlaying, gameMode != nil, var keeper = scoreKeeper else { return }
         keeper.add(currentExpected(from: engine))
-        let sample = engine.musicalSample(atHostSeconds: timestamp - settings.inputOffsetMs / 1000)
-        let judgment = keeper.tap(hand: hand, at: sample)
+        let judgment = keeper.tap(hand: hand, at: engine.musicalSample(atHostSeconds: hostSeconds))
         scoreKeeper = keeper
         updateHUD(with: judgment)
     }
@@ -223,6 +295,7 @@ final class PracticeController {
         _ = keeper.expire(before: .infinity)
         let rudimentID = challengeRudimentID
         let heardBPM = bpm
+        let input = hud.input
         stop()
         switch mode {
         case .challenge:
@@ -234,6 +307,12 @@ final class PracticeController {
             challengeResult = outcome
         case .calibration:
             if keeper.offsetsMs.count >= Self.calibrationClicks / 2, let median = keeper.medianOffsetMs {
+                if input == .microphone {
+                    let offset = min(300, max(-200, (settings.micOffsetMs + median).rounded()))
+                    settings.micOffsetMs = offset
+                    calibrationResult = .some(offset)
+                    return
+                }
                 let offset = min(300, max(-200, (settings.inputOffsetMs + median).rounded()))
                 settings.inputOffsetMs = offset
                 calibrationResult = .some(offset)
@@ -245,7 +324,7 @@ final class PracticeController {
 
     func play() {
         guard !isPlaying, selectedRudiment != nil || settings.random.enabled else { return }
-        let engine = makeEngineIfNeeded()
+        let engine = makeEngineIfNeeded(microphone: gameMicrophone)
         if settings.accel.enabled && gameMode == nil { bpm = settings.accel.startBPM }
         pushPatterns()
         pushSettings()
@@ -257,6 +336,11 @@ final class PracticeController {
         } catch {
             gameMode = nil
             scoreKeeper = nil
+            if gameMicrophone != nil || engine.microphone != nil {
+                // Don't keep a recording-configured engine around for plain practice.
+                gameMicrophone = nil
+                discardEngine()
+            }
             audioError = "오디오를 시작할 수 없어요. 다른 앱이 오디오를 사용 중인지 확인해 주세요. (\(error.localizedDescription))"
             return
         }
@@ -277,6 +361,14 @@ final class PracticeController {
     func stop() {
         gameMode = nil
         scoreKeeper = nil
+        gameMicrophone = nil
+        pendingStart = nil
+        if let engine, engine.microphone != nil {
+            // Release the microphone (and its recording indicator) as soon as a mic game ends.
+            engine.stopMicrophone()
+            engine.stop()
+            discardEngine()
+        }
         guard isPlaying else { return }
         endSegment()
         engine?.stop()
@@ -314,9 +406,34 @@ final class PracticeController {
 
     // MARK: Engine plumbing
 
-    private func makeEngineIfNeeded() -> PracticeEngine {
-        if let engine { return engine }
-        let engine = PracticeEngine(metronomeSound: settings.metronomeSound)
+    /// Drops a game start that is still waiting for microphone permission.
+    func cancelPendingStart() {
+        pendingStart = nil
+    }
+
+    /// Headphones or Bluetooth connected/disconnected. Output latency is refreshed by the engine; a
+    /// microphone game is stopped because input latency, format and echo path all changed.
+    private func handleRouteChange() {
+        guard gameMode != nil, hud.input == .microphone else { return }
+        stop()
+        audioError = "오디오 연결이 바뀌어서 마이크 챌린지를 멈췄어요. 다시 시작해 주세요."
+    }
+
+    private func discardEngine() {
+        engine = nil
+        lastSentMix = nil
+        lastSentConfig = nil
+    }
+
+    /// Returns an engine with the requested microphone configuration, rebuilding it if needed
+    /// (the audio session category and I/O unit differ between playback-only and microphone use).
+    private func makeEngineIfNeeded(microphone: MicrophoneOptions? = nil) -> PracticeEngine {
+        if let engine {
+            if engine.microphone == microphone { return engine }
+            engine.stop()
+            discardEngine()
+        }
+        let engine = PracticeEngine(metronomeSound: settings.metronomeSound, microphone: microphone)
         engine.onInterruption = { [weak self] in
             MainActor.assumeIsolated { self?.stop() }
         }
@@ -324,10 +441,11 @@ final class PracticeController {
             MainActor.assumeIsolated {
                 self?.stop()
                 // The old graph is unusable; the next play() builds a fresh engine.
-                self?.engine = nil
-                self?.lastSentMix = nil
-                self?.lastSentConfig = nil
+                self?.discardEngine()
             }
+        }
+        engine.onRouteChange = { [weak self] in
+            MainActor.assumeIsolated { self?.handleRouteChange() }
         }
         self.engine = engine
         return engine
@@ -414,7 +532,10 @@ final class PracticeController {
         if gameMode != nil, var keeper = scoreKeeper {
             keeper.add(currentExpected(from: engine))
             // Expire in the same (offset-compensated) time base that taps are judged in.
-            let compensated = engine.musicalSample(atHostSeconds: CACurrentMediaTime() - settings.inputOffsetMs / 1000)
+            // Microphone hits arrive one input buffer (plus detection window) late; wait for them.
+            let delay = hud.input == .microphone ? Self.microphoneJudgeDelay : 0
+            let offset = hud.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
+            let compensated = engine.musicalSample(atHostSeconds: CACurrentMediaTime() - offset / 1000 - delay)
             let missed = keeper.expire(before: compensated)
             scoreKeeper = keeper
             if gameMode == .challenge {

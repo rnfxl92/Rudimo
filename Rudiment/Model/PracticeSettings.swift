@@ -51,6 +51,19 @@ enum AccelMode: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
+    case touch, microphone
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .touch: "화면 패드"
+        case .microphone: "마이크"
+        }
+    }
+}
+
 struct AccelSettings: Codable, Equatable, Sendable {
     var enabled = false
     var mode: AccelMode = .toTarget
@@ -96,6 +109,16 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     // Game
     /// Added to every tap time; positive values compensate for taps registering late.
     var inputOffsetMs = 0.0
+    var challengeInput: ChallengeInput = .touch
+    var micSensitivity = 0.6
+    var micEchoCancellation = true
+    /// Like `inputOffsetMs`, for microphone input (its latency differs from touch).
+    var micOffsetMs = 0.0
+
+    /// Offset for the active challenge input.
+    var activeInputOffsetMs: Double {
+        challengeInput == .microphone ? micOffsetMs : inputOffsetMs
+    }
 
     static let storageKey = "practiceSettings.v1"
 
@@ -161,6 +184,7 @@ extension PracticeSettings {
         case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, accentFirstBeat
         case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
+        case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs
     }
 
     /// Tolerant decoding: settings saved by older versions keep their values and new keys get defaults.
@@ -189,5 +213,9 @@ extension PracticeSettings {
         load(.groove, into: &groove)
         load(.backingVolume, into: &backingVolume)
         load(.inputOffsetMs, into: &inputOffsetMs)
+        load(.challengeInput, into: &challengeInput)
+        load(.micSensitivity, into: &micSensitivity)
+        load(.micEchoCancellation, into: &micEchoCancellation)
+        load(.micOffsetMs, into: &micOffsetMs)
     }
 }

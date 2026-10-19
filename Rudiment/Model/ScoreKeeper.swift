@@ -45,6 +45,8 @@ struct ScoreKeeper {
     var windows = Windows()
     /// When false, any hand may play any note (calibration, microphone input).
     var checkHands = true
+    /// Count extra taps against accuracy. Off for the microphone, which also hears room noise.
+    var penalizeStrays = true
 
     private(set) var pending: [ExpectedNote] = []
     private(set) var counts: [Grade: Int] = [:]
@@ -97,7 +99,7 @@ struct ScoreKeeper {
         guard !candidates.isEmpty else {
             strayTaps += 1
             // Taps during the count-in are free; extra taps once notes are due cost accuracy.
-            if let first = firstNoteTime, sample >= Double(first) - window {
+            if penalizeStrays, let first = firstNoteTime, sample >= Double(first) - window {
                 penalizedStrays += 1
                 combo = 0
             }

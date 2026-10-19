@@ -41,10 +41,12 @@ struct PracticeView: View {
                 notationCard(rudiment)
                 if inChallenge {
                     if isRegular {
-                        TapPads(height: 260)
-                        Text("패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        ChallengeInputView(height: 260)
+                        if controller.hud.input == .touch {
+                            Text("패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 } else if isRegular {
                     HStack(alignment: .top, spacing: 24) {
@@ -70,7 +72,7 @@ struct PracticeView: View {
             VStack(spacing: 0) {
                 // On compact widths the pads stay pinned above the transport so they can't scroll away.
                 if inChallenge && !isRegular {
-                    TapPads(height: 170)
+                    ChallengeInputView(height: 170)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(.bar)
@@ -408,6 +410,13 @@ struct ChallengeCard: View {
                 Spacer()
                 StarsView(stars: stats.bestStars ?? 0, size: 16)
             }
+            Picker("입력", selection: Binding(get: { controller.settings.challengeInput },
+                                            set: { controller.settings.challengeInput = $0 })) {
+                ForEach(ChallengeInput.allCases) { input in
+                    Label(input.title, systemImage: input == .microphone ? "mic" : "hand.tap").tag(input)
+                }
+            }
+            .pickerStyle(.segmented)
             HStack(spacing: 16) {
                 record("최고 점수", stats.bestScore.map(String.init) ?? "–")
                 record("최고 정확도", stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
@@ -430,7 +439,9 @@ struct ChallengeCard: View {
                 .buttonStyle(.bordered)
             }
             .controlSize(.large)
-            Text("\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 90% 이상이면 다음 템포가 열려요.")
+            Text(controller.settings.challengeInput == .microphone
+                 ? "\(PracticeController.challengeBeats)박 동안 실제 연습 패드를 치면 마이크로 타이밍을 채점해요. 스피커보다 이어폰을 쓰면 더 정확해요."
+                 : "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 90% 이상이면 다음 템포가 열려요.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

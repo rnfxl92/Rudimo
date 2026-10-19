@@ -1,4 +1,17 @@
 import AVFoundation
+import os
+
+struct MicrophoneOptions: Equatable, Sendable {
+    /// Use the voice-processing I/O unit so the app's own clicks and guide sounds are removed from
+    /// the microphone signal when playing through the speaker.
+    var echoCancellation = true
+}
+
+/// Hits detected by the microphone: host times (seconds) plus the current input level (0–1).
+struct MicrophoneEvents: Sendable {
+    var hitHostTimes: [Double]
+    var level: Float
+}
 
 /// Owns the AVAudioEngine. The render callback drives a `SequencerCore` through a `RealtimeBridge`,
 /// so the audio thread never waits on the main thread and never allocates.
@@ -8,7 +21,10 @@ final class PracticeEngine: @unchecked Sendable {
     private var metronomeSound: MetronomeSound
     private var observers: [NSObjectProtocol] = []
     private var runCounter = 0
+    private var microphoneTap: MicrophoneTap?
     let sampleRate: Double
+    /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
+    let microphone: MicrophoneOptions?
 
     /// Called on the main thread when the system interrupts playback (calls, Siri, other apps).
     var onInterruption: (() -> Void)?
@@ -17,11 +33,27 @@ final class PracticeEngine: @unchecked Sendable {
     /// Called on the main thread when the output route changes (e.g. headphones connected).
     var onRouteChange: (() -> Void)?
 
-    init(metronomeSound: MetronomeSound) {
+    init(metronomeSound: MetronomeSound, microphone: MicrophoneOptions? = nil) {
+        self.microphone = microphone
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        if let microphone {
+            // .measurement disables the system's own input processing when echo cancellation is off.
+            try? session.setCategory(.playAndRecord, mode: microphone.echoCancellation ? .default : .measurement,
+                                     options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
+        if microphone?.echoCancellation == true {
+            let input = engine.inputNode
+            if (try? input.setVoiceProcessingEnabled(true)) != nil {
+                // Keep hit dynamics intact and don't duck other apps' audio.
+                input.isVoiceProcessingAGCEnabled = false
+                input.voiceProcessingOtherAudioDuckingConfiguration =
+                    AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+        }
 
         let rate = session.sampleRate > 0 ? session.sampleRate : 48_000
         sampleRate = rate
@@ -70,7 +102,40 @@ final class PracticeEngine: @unchecked Sendable {
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
+        stopMicrophone()
         engine.stop()
+    }
+
+    // MARK: Microphone
+
+    /// Starts hit detection on the microphone. `handler` is called on the main thread.
+    /// The engine must have been created with `microphone` options and be running.
+    func startMicrophone(sensitivity: Double, handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
+        guard microphone != nil else { return }
+        stopMicrophone()
+        if !engine.isRunning { try engine.start() }
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw NSError(domain: "Rudiment", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "마이크 입력을 찾을 수 없어요."])
+        }
+        let tap = MicrophoneTap(sampleRate: format.sampleRate, sensitivity: sensitivity,
+                                inputLatency: AVAudioSession.sharedInstance().inputLatency, handler: handler)
+        input.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
+            tap.process(buffer, at: time)
+        }
+        microphoneTap = tap
+    }
+
+    func setMicrophoneSensitivity(_ sensitivity: Double) {
+        microphoneTap?.setSensitivity(sensitivity)
+    }
+
+    func stopMicrophone() {
+        guard microphoneTap != nil else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        microphoneTap = nil
     }
 
     // MARK: Transport
@@ -159,3 +224,54 @@ final class PracticeEngine: @unchecked Sendable {
         }
     }
 }
+
+/// Runs the onset detector on microphone buffers (on AVAudioEngine's tap thread, not the render
+/// thread) and forwards hits with exact host timestamps to the main thread.
+private final class MicrophoneTap: @unchecked Sendable {
+    private struct State {
+        var detector: OnsetDetector
+        /// Detector sample index and host time of the first sample of the latest buffer.
+        var anchorSample: Int64 = 0
+        var anchorHost: Double = 0
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
+    private let inputLatency: Double
+    private let sampleRate: Double
+    private let handler: @MainActor (MicrophoneEvents) -> Void
+
+    init(sampleRate: Double, sensitivity: Double, inputLatency: Double,
+         handler: @escaping @MainActor (MicrophoneEvents) -> Void) {
+        self.sampleRate = sampleRate
+        self.inputLatency = inputLatency
+        self.handler = handler
+        state = OSAllocatedUnfairLock(uncheckedState: State(detector: OnsetDetector(sampleRate: sampleRate,
+                                                                                     sensitivity: sensitivity)))
+    }
+
+    func setSensitivity(_ value: Double) {
+        state.withLockUnchecked { $0.detector.sensitivity = value }
+    }
+
+    func process(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
+        guard let channel = buffer.floatChannelData?[0] else { return }
+        let frames = Int(buffer.frameLength)
+        // Host time when the first sample of this buffer was captured at the microphone.
+        let bufferHost = time.isHostTimeValid
+            ? AVAudioTime.seconds(forHostTime: time.hostTime) - inputLatency
+            : AVAudioTime.seconds(forHostTime: mach_absolute_time()) - Double(frames) / sampleRate - inputLatency
+        let rate = sampleRate
+        let events: MicrophoneEvents = state.withLockUnchecked { state in
+            state.anchorSample = state.detector.processed
+            state.anchorHost = bufferHost
+            let onsets = state.detector.process(UnsafeBufferPointer(start: channel, count: frames))
+            let hosts = onsets.map { state.anchorHost + Double($0.sample - state.anchorSample) / rate }
+            return MicrophoneEvents(hitHostTimes: hosts, level: state.detector.lastPeak)
+        }
+        let handler = self.handler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { handler(events) }
+        }
+    }
+}
+

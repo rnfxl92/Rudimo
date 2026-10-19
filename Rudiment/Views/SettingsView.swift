@@ -105,13 +105,27 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("입력 지연 보정", value: "\(Int(controller.settings.inputOffsetMs))ms")
+                    Picker("입력", selection: $controller.settings.challengeInput) {
+                        ForEach(ChallengeInput.allCases) { Text($0.title).tag($0) }
+                    }
+                    LabeledContent("화면 패드 지연 보정", value: "\(Int(controller.settings.inputOffsetMs))ms")
                     Slider(value: $controller.settings.inputOffsetMs, in: -200...300, step: 5)
                     Button("자동 측정") { showCalibration = true }
                 } header: {
                     Text("챌린지 판정")
                 } footer: {
                     Text("판정이 계속 '느림'으로 나오면 값을 올리고, '빠름'으로 나오면 내리세요. 블루투스 이어폰을 쓰면 꼭 자동 측정을 해 주세요.")
+                }
+
+                Section {
+                    LabeledSlider(title: "마이크 감도", value: $controller.settings.micSensitivity)
+                    Toggle("에코 제거 (스피커 사용 시)", isOn: $controller.settings.micEchoCancellation)
+                    LabeledContent("마이크 지연 보정", value: "\(Int(controller.settings.micOffsetMs))ms")
+                    Slider(value: $controller.settings.micOffsetMs, in: -200...300, step: 5)
+                } header: {
+                    Text("마이크 판정")
+                } footer: {
+                    Text("실제 연습 패드나 스네어를 치면 마이크가 타격 순간을 감지해 채점해요. 손은 구분하지 않아요. 주변 소리를 타격으로 잡으면 감도를 낮추고, 약한 타격을 놓치면 올리세요. 이어폰을 쓰면 앱 소리가 마이크에 들어가지 않아 더 정확해요.")
                 }
 
                 Section {
@@ -198,6 +212,7 @@ struct LegendView: View {
                 LabeledContent("Perfect · Good · OK", value: "±35 · ±75 · ±130ms")
                 Label("별: 정확도 65% ★ · 85% ★★ · 95% ★★★", systemImage: "star")
                 Label("사다리: 정확도 90% 이상이면 +5 BPM 단계가 열립니다", systemImage: "stairs")
+                Label("마이크 입력: 실제 패드 타격을 감지해 타이밍만 채점해요 (손 구분 없음)", systemImage: "mic")
             }
             Section("키보드 단축키 (iPad)") {
                 LabeledContent("재생 / 정지", value: "Space")

@@ -83,6 +83,72 @@ private struct TouchCaptureView: UIViewRepresentable {
     }
 }
 
+// MARK: - Microphone
+
+/// Shown instead of the tap pads when the microphone judges the hits.
+struct MicrophoneListenView: View {
+    @Environment(PracticeController.self) private var controller
+    var height: CGFloat = 180
+    @State private var pulse = false
+
+    var body: some View {
+        let level = controller.hud.micLevel
+        VStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(pulse ? 0.45 : 0.12))
+                    .frame(width: 96, height: 96)
+                    .scaleEffect(pulse ? 1.12 : 1)
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 38, weight: .semibold))
+                    .foregroundStyle(.tint)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.15))
+                    Capsule()
+                        .fill(level > 0.5 ? Color.orange : Color.green)
+                        .frame(width: geo.size.width * CGFloat(Self.meterValue(level)))
+                }
+            }
+            .frame(height: 8)
+            Text("연습 패드를 치세요 · 손 구분 없이 타이밍만 채점해요")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, minHeight: height)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 24))
+        .onChange(of: controller.hud.micHits) {
+            pulse = true
+            withAnimation(.easeOut(duration: 0.2)) { pulse = false }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("마이크로 듣는 중")
+    }
+
+    /// Maps linear level to a 0–1 meter on a -60…0 dB scale.
+    static func meterValue(_ level: Float) -> Double {
+        guard level > 0 else { return 0 }
+        let db = 20 * log10(Double(level))
+        return min(1, max(0, (db + 60) / 60))
+    }
+}
+
+/// Tap pads or the microphone view, depending on the running game's input.
+struct ChallengeInputView: View {
+    @Environment(PracticeController.self) private var controller
+    var height: CGFloat
+
+    var body: some View {
+        if controller.hud.input == .microphone {
+            MicrophoneListenView(height: height)
+        } else {
+            TapPads(height: height)
+        }
+    }
+}
+
 // MARK: - HUD
 
 struct GameHUDView: View {
@@ -115,6 +181,9 @@ struct GameHUDView: View {
                 .tint(.accentColor)
             HStack {
                 Text("정확도 \(Int((hud.accuracy * 100).rounded()))%")
+                if hud.input == .microphone {
+                    Label("마이크 · 손 구분 없음", systemImage: "mic.fill")
+                }
                 Spacer()
                 StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
             }
@@ -310,7 +379,16 @@ struct CalibrationView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Text("클릭 소리에 맞춰 패드를 \(PracticeController.calibrationClicks)번 두드리세요.")
+                Picker("입력", selection: Binding(get: { controller.settings.challengeInput },
+                                                set: { controller.settings.challengeInput = $0 })) {
+                    ForEach(ChallengeInput.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(controller.gameMode == .calibration)
+
+                Text(controller.settings.challengeInput == .microphone
+                     ? "클릭 소리에 맞춰 연습 패드를 \(PracticeController.calibrationClicks)번 치세요."
+                     : "클릭 소리에 맞춰 패드를 \(PracticeController.calibrationClicks)번 두드리세요.")
                     .font(.headline)
                     .multilineTextAlignment(.center)
                 Text("기기와 이어폰마다 소리와 터치의 지연이 다릅니다. 측정한 값으로 판정 타이밍을 보정해요.")
@@ -333,11 +411,15 @@ struct CalibrationView: View {
                             .foregroundStyle(.orange)
                     }
                 } else {
-                    Text("현재 보정값: \(Int(controller.settings.inputOffsetMs))ms")
+                    Text("현재 보정값: \(Int(controller.settings.activeInputOffsetMs))ms")
                         .foregroundStyle(.secondary)
                 }
 
-                TapPads(height: 200)
+                if controller.gameMode == .calibration {
+                    ChallengeInputView(height: 200)
+                } else if controller.settings.challengeInput == .touch {
+                    TapPads(height: 200)
+                }
 
                 Button {
                     if controller.gameMode == .calibration {
@@ -367,6 +449,7 @@ struct CalibrationView: View {
             }
         }
         .onDisappear {
+            controller.cancelPendingStart()
             if controller.gameMode == .calibration { controller.stop() }
         }
     }
