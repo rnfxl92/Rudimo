@@ -2,6 +2,7 @@ import XCTest
 #if canImport(Rudiment)
 @testable import Rudiment
 #endif
+@testable import RudimentAudio
 
 final class RudimentLibraryTests: XCTestCase {
     func testLibraryContainsAll40PASRudiments() {
@@ -684,5 +685,257 @@ final class MicrophoneJudgingTests: XCTestCase {
         _ = keeper.expire(before: .infinity)
         XCTAssertEqual(keeper.counts[.perfect], 32)
         XCTAssertEqual(keeper.medianOffsetMs ?? 0, 12, accuracy: 2)
+    }
+}
+
+final class GapAndRoutineEngineTests: XCTestCase {
+    private let rate = 48_000.0
+
+    private func makeCore() -> SequencerCore {
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.countInBeats = 0
+        return core
+    }
+
+    /// Renders and returns, per generated bar, whether it was a gap bar and its audio energy.
+    private func run(_ core: inout SequencerCore, seconds: Double) -> [(bar: BarInfo, energy: Float)] {
+        var result: [(BarInfo, Float)] = []
+        var left = [Float](repeating: 0, count: 480)
+        var right = left
+        var current: BarInfo?
+        var energy: Float = 0
+        for _ in 0..<Int(seconds * rate / 480) {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 480, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            let bar = core.snapshot().bar
+            if bar?.startSample != current?.startSample {
+                if let current { result.append((current, energy)) }
+                current = bar
+                energy = 0
+            }
+            energy += left.reduce(0) { $0 + $1 * $1 }
+        }
+        return result
+    }
+
+    func testGapClickSilencesEveryOtherPairOfCycles() throws {
+        var core = makeCore()
+        core.patterns = [SequencerPattern(try XCTUnwrap(RudimentLibrary.all.first))]   // 2-beat cycle
+        core.bpm = 240
+        core.config.gapPlayCycles = 2
+        core.config.gapMuteCycles = 2
+        core.start()
+        let bars = run(&core, seconds: 8).filter { !$0.bar.isCountIn }
+        XCTAssertGreaterThanOrEqual(bars.count, 8)
+        for item in bars.prefix(8) {
+            XCTAssertEqual(item.bar.isGap, item.bar.cycle % 4 >= 2, "cycle \(item.bar.cycle)")
+        }
+        // Bars are split at the audible position, so a gap bar can still hold the previous bar's ring-out;
+        // compare against played bars instead of expecting digital silence.
+        let played = bars.prefix(8).filter { !$0.bar.isGap }.map(\.energy)
+        let gaps = bars.prefix(8).filter { $0.bar.isGap }.map(\.energy)
+        XCTAssertLessThan(gaps.max() ?? 0, (played.min() ?? 0) * 0.3)
+        // The second bar of each gap has nothing left ringing.
+        XCTAssertTrue(bars.prefix(8).filter { $0.bar.cycle % 4 == 3 }.allSatisfy { $0.energy < 0.01 })
+    }
+
+    func testRoutinePlaysStepsInOrderWithTempoAndFinishes() throws {
+        var core = makeCore()
+        let a = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 1 })
+        let b = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 16 })
+        core.patterns = [SequencerPattern(a), SequencerPattern(b)]
+        core.routine = [RoutineStepPlan(patternIndex: 0, cycles: 2, bpm: 200),
+                        RoutineStepPlan(patternIndex: 1, cycles: 3, bpm: 220)]
+        core.start()
+        var finished = false
+        var bars: [BarInfo] = []
+        var left = [Float](repeating: 0, count: 480)
+        var right = left
+        for _ in 0..<Int(10 * rate / 480) {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 480, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            let snap = core.snapshot()
+            if let bar = snap.bar, bars.last?.startSample != bar.startSample { bars.append(bar) }
+            if snap.finished { finished = true; break }
+        }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(bars.map(\.routineStep), [0, 0, 1, 1, 1])
+        XCTAssertEqual(bars.map(\.patternIndex), [0, 0, 1, 1, 1])
+        XCTAssertEqual(bars.map(\.bpm), [200, 200, 220, 220, 220])
+        XCTAssertEqual(bars.map(\.cycleInStep), [0, 1, 0, 1, 2])
+    }
+}
+
+final class RoutineLibraryTests: XCTestCase {
+    func testBuiltInRoutinesReferenceExistingRudiments() {
+        let ids = Set(RudimentLibrary.all.map(\.id))
+        for routine in RoutineLibrary.all {
+            XCTAssertTrue(routine.isBuiltIn)
+            XCTAssertFalse(routine.steps.isEmpty, routine.name)
+            for step in routine.steps {
+                XCTAssertTrue(ids.contains(step.rudimentID), "\(routine.name): \(step.rudimentID)")
+                XCTAssertGreaterThan(step.cycles, 0)
+            }
+        }
+        XCTAssertEqual(Set(RoutineLibrary.all.map(\.id)).count, RoutineLibrary.all.count)
+    }
+
+    func testDurationScalesWithTempo() throws {
+        let routine = try XCTUnwrap(RoutineLibrary.all.first)
+        let lookup = { (id: String) in RudimentLibrary.all.first { $0.id == id } }
+        let normal = routine.duration(using: lookup)
+        XCTAssertEqual(routine.duration(using: lookup, tempoPercent: 50), normal * 2, accuracy: 1e-6)
+    }
+}
+
+final class ProgressTests: XCTestCase {
+    func testLevelCurve() {
+        XCTAssertEqual(Leveling.level(for: 0).level, 1)
+        XCTAssertEqual(Leveling.level(for: 99).level, 1)
+        XCTAssertEqual(Leveling.level(for: 100).level, 2)
+        XCTAssertEqual(Leveling.level(for: 300).level, 3)       // 100 + 200
+        let mid = Leveling.level(for: 350)
+        XCTAssertEqual(mid.progress, 50)
+        XCTAssertEqual(mid.needed, 300)
+    }
+
+    func testDailyChallengeIsStablePerDayAndVaries() {
+        let stats: (String) -> RudimentStats = { _ in RudimentStats() }
+        let a = DailyChallenge.forDay("2026-10-19", stats: stats)
+        XCTAssertEqual(a, DailyChallenge.forDay("2026-10-19", stats: stats))
+        let week = Set((10...16).map { DailyChallenge.forDay("2026-10-\($0)", stats: stats).rudimentID })
+        XCTAssertGreaterThan(week.count, 3)
+    }
+
+    func testDailyTempoFollowsLadder() throws {
+        let day = "2026-10-19"
+        let id = DailyChallenge.forDay(day, stats: { _ in RudimentStats() }).rudimentID
+        var cleared = RudimentStats()
+        cleared.ladderBPM = 130
+        XCTAssertEqual(DailyChallenge.forDay(day, stats: { $0 == id ? cleared : RudimentStats() }).bpm, 135)
+    }
+
+    func testBadgeConditions() throws {
+        var facts = ProgressFacts()
+        let streak = try XCTUnwrap(BadgeCatalog.all.first { $0.id == "streak-7" })
+        facts.streakDays = 3
+        XCTAssertFalse(streak.isEarned(facts))
+        XCTAssertEqual(streak.progress(facts), 3.0 / 7, accuracy: 1e-9)
+        facts.streakDays = 7
+        XCTAssertTrue(streak.isEarned(facts))
+        XCTAssertEqual(Set(BadgeCatalog.all.map(\.id)).count, BadgeCatalog.all.count)
+    }
+}
+
+@MainActor
+final class UserLibraryProgressTests: XCTestCase {
+    private func tempURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-test-\(UUID().uuidString).json")
+    }
+
+    func testPracticeAndChallengesEarnXPBadgesAndDaily() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let daily = library.dailyChallenge()
+        library.record(rudimentID: daily.rudimentID, seconds: 120, bpm: 80)
+        XCTAssertEqual(library.xp, 12)
+        XCTAssertNotNil(library.badges["first-steps"])
+
+        var outcome = ChallengeOutcome(bpm: daily.bpm, accuracy: 0.9, stars: 2, score: 1000, maxCombo: 20, counts: [:])
+        library.recordChallenge(rudimentID: daily.rudimentID, outcome: &outcome, microphone: true)
+        XCTAssertTrue(outcome.completedDaily)
+        XCTAssertTrue(library.isTodayDailyDone)
+        XCTAssertNotNil(library.badges["first-challenge"])
+        XCTAssertNotNil(library.badges["real-pad"])
+        // 12 practice + (10 + 2·20 + 18 + 10) challenge + 100 daily
+        XCTAssertEqual(library.xp, 12 + 78 + 100)
+        XCTAssertTrue(library.celebrations.contains { $0.kind == .daily })
+
+        // Persisted and reloaded.
+        let reloaded = UserLibrary(fileURL: url)
+        XCTAssertEqual(reloaded.xp, library.xp)
+        XCTAssertEqual(reloaded.badges.keys.sorted(), library.badges.keys.sorted())
+        XCTAssertTrue(reloaded.isTodayDailyDone)
+        XCTAssertTrue(reloaded.celebrations.isEmpty)
+    }
+
+    func testOldFilesLoadAndMigrateXP() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let id = RudimentLibrary.all[0].id
+        let old = """
+        {"customRudiments":[],"stats":{"\(id)":{"practiceSeconds":600,"favorite":true,"bestStars":3}},
+         "dailySeconds":{"2026-10-01":600}}
+        """
+        try Data(old.utf8).write(to: url)
+        let library = UserLibrary(fileURL: url)
+        XCTAssertTrue(library.stats(for: id).favorite)
+        XCTAssertEqual(library.xp, 60 + 3 * 20)
+        XCTAssertNotNil(library.badges["three-stars"])
+        XCTAssertTrue(library.customRoutines.isEmpty)
+    }
+
+    func testRoutineCompletionAndCustomRoutines() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let routine = Routine(id: "custom.x", name: "Mine",
+                              steps: [RoutineStep(rudimentID: RudimentLibrary.all[0].id, cycles: 2, bpm: 90)])
+        library.saveRoutine(routine)
+        XCTAssertEqual(library.routine(id: "custom.x")?.name, "Mine")
+        for _ in 0..<5 { library.recordRoutineCompleted(routine) }
+        XCTAssertNotNil(library.badges["routine"])
+        XCTAssertEqual(UserLibrary(fileURL: url).customRoutines.count, 1)
+    }
+}
+
+@MainActor
+final class LibraryRecoveryTests: XCTestCase {
+    func testOneBadRecordDoesNotEmptyTheCollectionAndBacksUp() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-recovery-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("userdata.json")
+        let good = Rudiment(id: "custom.good", number: nil, name: "Good", category: .custom, beats: 1,
+                            strokes: [Stroke(tick: 0, hand: .right)])
+        let goodJSON = String(data: try JSONEncoder().encode(good), encoding: .utf8)!
+        let id = RudimentLibrary.all[0].id
+        let file = """
+        {"customRudiments":[\(goodJSON), {"id":"custom.bad","name":42}],
+         "stats":{"\(id)":{"practiceSeconds":30,"favorite":true}, "broken":{"practiceSeconds":"x"}},
+         "dailySeconds":{"2026-10-01":30}}
+        """
+        try Data(file.utf8).write(to: url)
+        let library = UserLibrary(fileURL: url)
+        XCTAssertEqual(library.customRudiments.map(\.id), ["custom.good"])
+        XCTAssertTrue(library.stats(for: id).favorite)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.contains("unreadable") }
+        XCTAssertEqual(backups.count, 1)
+    }
+
+    func testMalformedContainerFallsBackToBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-recovery-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("userdata.json")
+        try Data(#"{"customRudiments":"not a list"}"#.utf8).write(to: url)
+        _ = UserLibrary(fileURL: url)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.contains("unreadable") }
+        XCTAssertEqual(backups.count, 1)
+    }
+
+    func testMissingRoutineSteps() {
+        let routine = Routine(id: "custom.r", name: "R", steps: [
+            RoutineStep(rudimentID: RudimentLibrary.all[0].id, cycles: 1, bpm: 80),
+            RoutineStep(rudimentID: "custom.deleted", cycles: 1, bpm: 80),
+        ])
+        XCTAssertEqual(routine.missingSteps { id in RudimentLibrary.all.first { $0.id == id } }, [1])
     }
 }

@@ -1,78 +1,115 @@
 import Foundation
 
-struct SequencerPattern: Sendable {
-    var rudimentID: String
-    var beats: Int
-    var strokes: [Stroke]
+public struct SequencerPattern: Sendable {
+    public var rudimentID: String
+    public var beats: Int
+    public var strokes: [Stroke]
 
-    init(_ rudiment: Rudiment) {
-        rudimentID = rudiment.id
-        beats = rudiment.beats
-        strokes = rudiment.strokes
+    public init(rudimentID: String, beats: Int, strokes: [Stroke]) {
+        self.rudimentID = rudimentID
+        self.beats = beats
+        self.strokes = strokes
     }
 }
 
-struct MixSettings: Sendable, Equatable {
-    var drumOn = true
-    var drumVolume: Float = 0.9
-    var metronomeOn = true
-    var metronomeVolume: Float = 0.8
-    var accentFirstBeat = true
-    var subdivisionClicks = false
-    var handMode: HandMode = .both
-    var groove: GrooveStyle = .off
-    var backingVolume: Float = 0.7
+public struct MixSettings: Sendable, Equatable {
+    public var drumOn = true
+    public var drumVolume: Float = 0.9
+    public var metronomeOn = true
+    public var metronomeVolume: Float = 0.8
+    public var accentFirstBeat = true
+    public var subdivisionClicks = false
+    public var handMode: HandMode = .both
+    public var groove: GrooveStyle = .off
+    public var backingVolume: Float = 0.7
 
-    init() {}
-
-    init(_ settings: PracticeSettings) {
-        drumOn = settings.drumSoundOn
-        drumVolume = Float(settings.drumVolume)
-        metronomeOn = settings.metronomeOn
-        metronomeVolume = Float(settings.metronomeVolume)
-        accentFirstBeat = settings.accentFirstBeat
-        subdivisionClicks = settings.subdivisionClicks
-        handMode = settings.handMode
-        groove = settings.groove
-        backingVolume = Float(settings.backingVolume)
-    }
+    public init() {}
 }
 
 /// Practice logic settings that change rarely (sent as one message to the audio thread).
-struct SequencerConfig: Sendable, Equatable {
-    var autoFlipEvery = 0
-    var accel = AccelSettings()
-    var randomEvery = 0
-    var countInBeats = 4
+public struct SequencerConfig: Sendable, Equatable {
+    public var autoFlipEvery = 0
+    public var accel = AccelSettings()
+    public var randomEvery = 0
+    public var countInBeats = 4
     /// Stop generating after this many cycles (0 = play until stopped).
-    var stopAfterCycles = 0
+    public var stopAfterCycles = 0
     /// Record expected strokes for scoring. Off during plain practice.
-    var logExpected = false
+    public var logExpected = false
+    /// Gap click: play `gapPlayCycles` cycles normally, then `gapMuteCycles` cycles in silence
+    /// (metronome and backing muted) so the player has to keep time alone. 0 disables.
+    public var gapPlayCycles = 0
+    public var gapMuteCycles = 0
+    /// Also mute the drum guide during gap cycles.
+    public var gapMutesGuide = true
+
+    public init(autoFlipEvery: Int = 0, accel: AccelSettings = AccelSettings(), randomEvery: Int = 0,
+                countInBeats: Int = 4, stopAfterCycles: Int = 0, logExpected: Bool = false,
+                gapPlayCycles: Int = 0, gapMuteCycles: Int = 0, gapMutesGuide: Bool = true) {
+        self.autoFlipEvery = autoFlipEvery
+        self.accel = accel
+        self.randomEvery = randomEvery
+        self.countInBeats = countInBeats
+        self.stopAfterCycles = stopAfterCycles
+        self.logExpected = logExpected
+        self.gapPlayCycles = gapPlayCycles
+        self.gapMuteCycles = gapMuteCycles
+        self.gapMutesGuide = gapMutesGuide
+    }
+}
+
+/// One step of a routine as the sequencer sees it: a pattern-pool index, a length and a tempo.
+public struct RoutineStepPlan: Sendable, Equatable {
+    public var patternIndex: Int
+    public var cycles: Int
+    /// Tempo for this step; 0 keeps the current tempo.
+    public var bpm: Double
+
+    public init(patternIndex: Int, cycles: Int, bpm: Double) {
+        self.patternIndex = patternIndex
+        self.cycles = cycles
+        self.bpm = bpm
+    }
 }
 
 /// A stroke the player is expected to play, in musical sample time (what is heard, before latency).
 /// Plain data only, so it can cross from the audio thread without reference counting.
-struct ExpectedNote: Sendable, Equatable {
-    var time: Int64
-    var hand: Hand
-    var accent: Bool
-    var strokeIndex: Int
-    var cycle: Int
-    var run = 0
+public struct ExpectedNote: Sendable, Equatable {
+    public var time: Int64
+    public var hand: Hand
+    public var accent: Bool
+    public var strokeIndex: Int
+    public var cycle: Int
+    public var run = 0
+
+    public init(time: Int64, hand: Hand, accent: Bool, strokeIndex: Int, cycle: Int, run: Int = 0) {
+        self.time = time
+        self.hand = hand
+        self.accent = accent
+        self.strokeIndex = strokeIndex
+        self.cycle = cycle
+        self.run = run
+    }
 }
 
 /// One generated cycle of the pattern (or the count-in), in absolute sample time.
-struct BarInfo: Sendable, Equatable {
-    var startSample: Int64
-    var samplesPerTick: Double
-    var ticks: Int
+public struct BarInfo: Sendable, Equatable {
+    public var startSample: Int64
+    public var samplesPerTick: Double
+    public var ticks: Int
     /// Index into the pattern pool of `generation`, or -1.
-    var patternIndex: Int
-    var generation: Int
-    var flipped: Bool
-    var bpm: Double
-    var isCountIn: Bool
-    var cycle: Int
+    public var patternIndex: Int
+    public var generation: Int
+    public var flipped: Bool
+    public var bpm: Double
+    public var isCountIn: Bool
+    public var cycle: Int
+    /// A gap-click cycle (silent metronome).
+    public var isGap = false
+    /// Routine step index, or -1 outside routines.
+    public var routineStep = -1
+    /// Completed cycles within the routine step.
+    public var cycleInStep = 0
 
     static let empty = BarInfo(startSample: 0, samplesPerTick: 1, ticks: 0, patternIndex: -1, generation: 0,
                                flipped: false, bpm: 0, isCountIn: false, cycle: 0)
@@ -131,23 +168,25 @@ struct BarWindow: Sendable {
     }
 }
 
-struct PlaybackSnapshot: Sendable, Equatable {
-    var isRunning = false
-    var run = 0
-    var bar: BarInfo?
+public struct PlaybackSnapshot: Sendable, Equatable {
+    public var isRunning = false
+    public var run = 0
+    public var bar: BarInfo?
     /// Position inside `bar`, in ticks.
-    var tick: Double = 0
-    var bpm: Double = 0
-    var flipped = false
-    var generation = 0
-    var patternIndex: Int?
-    var nextPatternIndex: Int?
+    public var tick: Double = 0
+    public var bpm: Double = 0
+    public var flipped = false
+    public var generation = 0
+    public var patternIndex: Int?
+    public var nextPatternIndex: Int?
     /// Filled in by the owner of the pattern pool (the audio thread only knows indices).
-    var rudimentID: String?
-    var nextRudimentID: String?
-    var cycle = 0
+    public var rudimentID: String?
+    public var nextRudimentID: String?
+    public var cycle = 0
     /// True once a cycle-limited run has played its last cycle to the end.
-    var finished = false
+    public var finished = false
+
+    public init() {}
 }
 
 /// Timing and position state published by the audio thread. Plain data only.
@@ -222,7 +261,7 @@ struct PublishedState: Sendable {
 ///
 /// Real-time rules: once constructed, `render` performs no heap allocation. Every buffer is
 /// preallocated with a fixed capacity; events that would overflow are dropped instead.
-struct SequencerCore {
+public struct SequencerCore {
     struct Trigger {
         var time: Int64
         var sound: Int
@@ -249,11 +288,11 @@ struct SequencerCore {
         var active = false
     }
 
-    static let latencySeconds = 0.12
+    public static let latencySeconds = 0.12
     static let flamGraceSeconds = 0.028
     static let dragGraceSeconds = (0.058, 0.03)
-    static let maxBPM = 240.0
-    static let minBPM = 20.0
+    public static let maxBPM = 240.0
+    public static let minBPM = 20.0
     /// Headroom applied to the summed mix before the soft limiter.
     static let masterGain: Float = 0.6
     static let queueCapacity = 2048
@@ -274,6 +313,8 @@ struct SequencerCore {
     var flipped = false
     var config = SequencerConfig()
     var outputLatencySamples = 0
+    /// Steps of the routine being played; empty for normal practice.
+    var routine: [RoutineStepPlan] = []
 
     // Convenience accessors used by tests and by `start`.
     var autoFlipEvery: Int { get { config.autoFlipEvery } set { config.autoFlipEvery = newValue } }
@@ -304,6 +345,8 @@ struct SequencerCore {
     private var renderStartSample: Int64 = 0
     private var rngState: UInt64 = 0x9E37_79B9_7F4A_7C15
     private var bars = BarWindow()
+    private var routineStep = 0
+    private var cyclesInStep = 0
 
     // Fixed-capacity storage. `queue[queueHead..<queueEnd]` is sorted by time.
     private var queue: [Trigger]
@@ -349,6 +392,12 @@ struct SequencerCore {
             accelDirection = accel.targetBPM >= accel.startBPM ? 1 : -1
         }
         bpm = min(Self.maxBPM, max(Self.minBPM, bpm))
+        routineStep = 0
+        cyclesInStep = 0
+        if let first = routine.first {
+            patternIndex = first.patternIndex
+            if first.bpm > 0 { bpm = first.bpm }
+        }
         if patternIndex >= patterns.count { patternIndex = 0 }
         nextPatternIndex = randomEvery > 0 ? pickRandom(excluding: patternIndex) : nil
     }
@@ -553,7 +602,7 @@ struct SequencerCore {
             info.isCountIn = true
         } else if patterns.isEmpty {
             info.ticks = Timing.ticksPerBeat
-        } else if stopAfterCycles > 0 && hasStartedCycle && cycle + 1 >= stopAfterCycles {
+        } else if hasStartedCycle && ((stopAfterCycles > 0 && cycle + 1 >= stopAfterCycles) || routineIsOnLastCycle) {
             generationFinished = true
             finishSample = Int64(barStart.rounded())
             return
@@ -570,7 +619,10 @@ struct SequencerCore {
             info.flipped = flipped
             info.cycle = cycle
             info.patternIndex = patternIndex
-            scheduleCycle(barStart: barStart, samplesPerTick: spt)
+            info.isGap = isGapCycle
+            info.routineStep = routine.isEmpty ? -1 : routineStep
+            info.cycleInStep = cyclesInStep
+            scheduleCycle(barStart: barStart, samplesPerTick: spt, gap: info.isGap)
             info.ticks = patterns[patternIndex].beats * Timing.ticksPerBeat
         }
 
@@ -578,7 +630,21 @@ struct SequencerCore {
         bars.append(info)
     }
 
-    private mutating func scheduleCycle(barStart: Double, samplesPerTick spt: Double) {
+    /// True when the cycle about to be generated is a silent gap-click cycle.
+    private var isGapCycle: Bool {
+        let play = config.gapPlayCycles
+        let mute = config.gapMuteCycles
+        guard play > 0, mute > 0 else { return false }
+        return cycle % (play + mute) >= play
+    }
+
+    /// True when the cycle just played was the last one of the routine's last step.
+    private var routineIsOnLastCycle: Bool {
+        guard let last = routine.last, routineStep == routine.count - 1 else { return false }
+        return cyclesInStep + 1 >= max(1, last.cycles)
+    }
+
+    private mutating func scheduleCycle(barStart: Double, samplesPerTick spt: Double, gap: Bool) {
         let latency = Double(latencySamples)
         func time(_ tick: Double, offsetSeconds: Double = 0) -> Int64 {
             Int64((barStart + tick * spt + latency - offsetSeconds * sampleRate).rounded())
@@ -595,7 +661,7 @@ struct SequencerCore {
             }
         }
 
-        if mix.drumOn {
+        if mix.drumOn && !(gap && config.gapMutesGuide) {
             let dragScale = max(0.5, min(1, (spt * 3 / sampleRate) / Self.dragGraceSeconds.0))
             for stroke in pattern.strokes {
                 let tick = Double(stroke.tick)
@@ -630,7 +696,7 @@ struct SequencerCore {
             }
         }
 
-        if mix.metronomeOn {
+        if mix.metronomeOn && !gap {
             for beat in 0..<pattern.beats {
                 let beatTick = Double(beat * Timing.ticksPerBeat)
                 let accent = mix.accentFirstBeat && beat == 0
@@ -643,7 +709,7 @@ struct SequencerCore {
             }
         }
 
-        if mix.groove != .off, let groove = grooveData ?? mix.groove.groove {
+        if !gap, mix.groove != .off, let groove = grooveData ?? mix.groove.groove {
             scheduleGroove(groove, beats: pattern.beats, barStart: barStart + latency, samplesPerTick: spt)
         }
         beatCounter += pattern.beats
@@ -681,6 +747,17 @@ struct SequencerCore {
         cyclesOnPattern += 1
         cyclesSinceFlip += 1
         cyclesSinceTempo += 1
+
+        if !routine.isEmpty {
+            cyclesInStep += 1
+            if cyclesInStep >= max(1, routine[routineStep].cycles), routineStep + 1 < routine.count {
+                routineStep += 1
+                cyclesInStep = 0
+                let step = routine[routineStep]
+                if patterns.indices.contains(step.patternIndex) { patternIndex = step.patternIndex }
+                if step.bpm > 0 { bpm = min(Self.maxBPM, max(Self.minBPM, step.bpm)) }
+            }
+        }
 
         if randomEvery > 0, patterns.count > 1, cyclesOnPattern >= randomEvery {
             patternIndex = nextPatternIndex ?? pickRandom(excluding: patternIndex) ?? patternIndex

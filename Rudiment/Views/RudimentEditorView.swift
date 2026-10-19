@@ -1,4 +1,5 @@
 import SwiftUI
+import RudimentAudio
 
 struct RudimentEditorView: View {
     @Environment(UserLibrary.self) private var library

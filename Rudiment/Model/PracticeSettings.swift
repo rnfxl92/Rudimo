@@ -1,55 +1,8 @@
 import Foundation
+import RudimentAudio
 
-enum HandMode: String, Codable, CaseIterable, Identifiable, Sendable {
-    case both, rightOnly, leftOnly
 
-    var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .both: "양손"
-        case .rightOnly: "오른손만"
-        case .leftOnly: "왼손만"
-        }
-    }
-
-    func plays(_ hand: Hand) -> Bool {
-        switch self {
-        case .both: true
-        case .rightOnly: hand == .right
-        case .leftOnly: hand == .left
-        }
-    }
-}
-
-enum MetronomeSound: String, Codable, CaseIterable, Identifiable, Sendable {
-    case click, woodblock, beep, hihat
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .click: "클릭"
-        case .woodblock: "우드블록"
-        case .beep: "비프"
-        case .hihat: "하이햇"
-        }
-    }
-}
-
-enum AccelMode: String, Codable, CaseIterable, Identifiable, Sendable {
-    case toTarget, pingPong, free
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .toTarget: "목표까지"
-        case .pingPong: "왕복"
-        case .free: "자유 (계속 증가)"
-        }
-    }
-}
 
 enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
     case touch, microphone
@@ -64,14 +17,38 @@ enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct AccelSettings: Codable, Equatable, Sendable {
-    var enabled = false
-    var mode: AccelMode = .toTarget
-    var startBPM = 60
-    var targetBPM = 120
-    var stepBPM = 2
-    var everyCycles = 4
+enum NotationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case sticking, highway
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sticking: "스티킹"
+        case .highway: "하이웨이"
+        }
+    }
 }
+
+struct GapClickSettings: Codable, Equatable, Sendable {
+    var enabled = false
+    var playCycles = 2
+    var muteCycles = 2
+    var mutesGuide = true
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey { case enabled, playCycles, muteCycles, mutesGuide }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? enabled
+        playCycles = (try? c.decodeIfPresent(Int.self, forKey: .playCycles)) ?? playCycles
+        muteCycles = (try? c.decodeIfPresent(Int.self, forKey: .muteCycles)) ?? muteCycles
+        mutesGuide = (try? c.decodeIfPresent(Bool.self, forKey: .mutesGuide)) ?? mutesGuide
+    }
+}
+
 
 struct RandomSettings: Codable, Equatable, Sendable {
     var enabled = false
@@ -115,6 +92,11 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     /// Like `inputOffsetMs`, for microphone input (its latency differs from touch).
     var micOffsetMs = 0.0
 
+    var gapClick = GapClickSettings()
+    var notationStyle: NotationStyle = .sticking
+    /// Tempo scale applied to routine steps, in percent.
+    var routineTempoPercent = 100
+
     /// Offset for the active challenge input.
     var activeInputOffsetMs: Double {
         challengeInput == .microphone ? micOffsetMs : inputOffsetMs
@@ -137,22 +119,6 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     }
 }
 
-extension AccelSettings {
-    private enum CodingKeys: String, CodingKey {
-        case enabled, mode, startBPM, targetBPM, stepBPM, everyCycles
-    }
-
-    init(from decoder: Decoder) throws {
-        self.init()
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? enabled
-        mode = (try? c.decodeIfPresent(AccelMode.self, forKey: .mode)) ?? mode
-        startBPM = (try? c.decodeIfPresent(Int.self, forKey: .startBPM)) ?? startBPM
-        targetBPM = (try? c.decodeIfPresent(Int.self, forKey: .targetBPM)) ?? targetBPM
-        stepBPM = (try? c.decodeIfPresent(Int.self, forKey: .stepBPM)) ?? stepBPM
-        everyCycles = (try? c.decodeIfPresent(Int.self, forKey: .everyCycles)) ?? everyCycles
-    }
-}
 
 extension RandomSettings {
     private enum CodingKeys: String, CodingKey {
@@ -185,6 +151,7 @@ extension PracticeSettings {
         case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
         case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs
+        case gapClick, notationStyle, routineTempoPercent
     }
 
     /// Tolerant decoding: settings saved by older versions keep their values and new keys get defaults.
@@ -217,5 +184,23 @@ extension PracticeSettings {
         load(.micSensitivity, into: &micSensitivity)
         load(.micEchoCancellation, into: &micEchoCancellation)
         load(.micOffsetMs, into: &micOffsetMs)
+        load(.gapClick, into: &gapClick)
+        load(.notationStyle, into: &notationStyle)
+        load(.routineTempoPercent, into: &routineTempoPercent)
+    }
+}
+
+extension MixSettings {
+    init(_ settings: PracticeSettings) {
+        self.init()
+        drumOn = settings.drumSoundOn
+        drumVolume = Float(settings.drumVolume)
+        metronomeOn = settings.metronomeOn
+        metronomeVolume = Float(settings.metronomeVolume)
+        accentFirstBeat = settings.accentFirstBeat
+        subdivisionClicks = settings.subdivisionClicks
+        handMode = settings.handMode
+        groove = settings.groove
+        backingVolume = Float(settings.backingVolume)
     }
 }

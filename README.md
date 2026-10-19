@@ -21,6 +21,10 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
   - 스피드 사다리: 정확도 90% 이상이면 +5 BPM 단계가 열림
   - 입력 지연 자동 보정
   - 마이크 판정: 실제 연습 패드 타격을 감지해 타이밍을 채점(손 구분 없음, 에코 제거 지원)
+- **노트 하이웨이**: R/L 두 줄로 노트가 내려오는 리듬게임 화면. 스티킹 표기와 전환할 수 있어요
+- **갭 클릭**: 정해진 반복 동안 메트로놈·반주(선택적으로 가이드 소리까지)를 꺼서 혼자 템포를 유지하는 연습
+- **루틴**: 여러 루디먼트를 반복 횟수·템포와 함께 이어서 연습. 내장 루틴 6개 + 직접 만들기, 템포 배율
+- **진행**: 연습·챌린지·루틴으로 XP와 레벨, 배지 17개, 매일 바뀌는 오늘의 챌린지
 - **나만의 루디먼트 에디터**: 8분 · 셋잇단 · 16분 · 6잇단 · 32분 그리드. 기본 루디먼트를 복사해서 수정할 수도 있음
 - **기록**: 오늘 / 연속 일수 / 전체 연습 시간, 최근 7일 차트, 루디먼트별 시간과 최고 BPM
 - **세션**: 연습 중 화면 켜두기, 자세 알림, 백그라운드 재생
@@ -37,22 +41,27 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
 ## 구조
 
+오디오 엔진은 로컬 Swift 패키지 `Packages/RudimentAudio`에 있어요. 렌더 스레드는 메모리 할당이 없어야 하는데, 최적화 없이 빌드한 Swift 코드는 일반적인 값 변경에도 할당을 해요. 그래서 이 패키지는 Debug 빌드에서도 항상 `-O`로 컴파일돼요.
+
 ```
+Packages/RudimentAudio/          오디오 엔진 패키지 (항상 최적화 빌드)
+  Stroke.swift, PracticeTypes.swift  손 · 스트로크 · 설정 기본 타입
+  SequencerCore.swift            시퀀서 / 믹서 (렌더 중 할당 없음)
+  RealtimeBridge.swift           메인 ↔ 오디오 스레드 메시지 교환 (오디오 스레드는 잠금을 기다리지 않음)
+  PracticeEngine.swift           AVAudioEngine 래퍼, 마이크 입력
+  OnsetDetector.swift            마이크 타격 감지 (순수 DSP)
+  Groove.swift, SoundBank.swift  반주 · 소리 합성
 Rudiment/
   App/RudimentApp.swift          앱 진입점, 루트 SplitView
-  Model/Rudiment.swift           Stroke · Rudiment 모델, 패턴 표기 파서
+  Model/Rudiment.swift           Rudiment 모델, 패턴 표기 파서
   Model/RudimentLibrary.swift    내장 루디먼트 정의
   Model/PracticeSettings.swift   연습 설정(UserDefaults)
   Model/UserLibrary.swift        사용자 루디먼트 · 기록(JSON, Application Support)
   Model/PracticeController.swift UI ↔ 오디오 엔진 연결
   Model/RudimentEditorModel.swift 에디터 그리드 모델
   Model/ScoreKeeper.swift        챌린지 판정 · 점수
-  Audio/Groove.swift             반주 그루브 정의
-  Audio/SequencerCore.swift      순수 Swift 시퀀서 / 믹서 (오프라인 테스트 가능, 렌더 중 할당 없음)
-  Audio/OnsetDetector.swift      마이크 타격 감지 (순수 DSP)
-  Audio/RealtimeBridge.swift     메인 ↔ 오디오 스레드 메시지 교환 (오디오 스레드는 잠금을 기다리지 않음)
-  Audio/SoundBank.swift          스네어 · 메트로놈 소리 합성 (오디오 에셋 없음)
-  Audio/PracticeEngine.swift     AVAudioEngine 래퍼
+  Model/Routine.swift            루틴 모델과 내장 루틴
+  Model/Progress.swift           XP · 레벨 · 배지 · 오늘의 챌린지
   Views/                         SwiftUI 화면
 ```
 

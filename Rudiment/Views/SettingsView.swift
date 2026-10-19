@@ -1,4 +1,5 @@
 import SwiftUI
+import RudimentAudio
 
 struct SettingsView: View {
     @Environment(PracticeController.self) private var controller
@@ -52,6 +53,23 @@ struct SettingsView: View {
                     Text("손 · 시작")
                 } footer: {
                     Text("손 모드를 '오른손만'으로 두면 앱은 오른손 소리만 들려줍니다. 왼손은 직접 채워 넣으며 연습하세요.")
+                }
+
+                Section {
+                    Toggle("갭 클릭", isOn: $controller.settings.gapClick.enabled)
+                    if controller.settings.gapClick.enabled {
+                        Stepper(value: $controller.settings.gapClick.playCycles, in: 1...16) {
+                            LabeledContent("소리 들리는 반복", value: "\(controller.settings.gapClick.playCycles)회")
+                        }
+                        Stepper(value: $controller.settings.gapClick.muteCycles, in: 1...16) {
+                            LabeledContent("무음 반복", value: "\(controller.settings.gapClick.muteCycles)회")
+                        }
+                        Toggle("무음 구간에 가이드 소리도 끄기", isOn: $controller.settings.gapClick.mutesGuide)
+                    }
+                } header: {
+                    Text("갭 클릭")
+                } footer: {
+                    Text("메트로놈과 반주를 일정 반복 동안 꺼서, 혼자서도 템포를 유지하는지 확인해요. 챌린지에서 켜면 무음 구간도 채점돼요.")
                 }
 
                 Section {
@@ -206,6 +224,9 @@ struct LegendView: View {
                 Label("가속 모드: 반복 횟수마다 템포를 자동으로 올리거나 내립니다", systemImage: "speedometer")
                 Label("랜덤: 선택한 분류에서 루디먼트를 무작위로 바꿔 줍니다", systemImage: "shuffle")
                 Label("반주: 록 · 펑크 · 셔플 · 힙합 · 마칭 그루브에 맞춰 연습합니다", systemImage: "music.note.house")
+                Label("갭 클릭: 메트로놈이 잠시 꺼져도 템포를 유지하는 연습", systemImage: "speaker.slash")
+                Label("하이웨이: R/L 두 줄로 노트가 내려오는 리듬게임 화면", systemImage: "road.lanes")
+                Label("루틴: 여러 루디먼트를 정해진 반복·템포로 이어서 연습", systemImage: "list.bullet.rectangle")
             }
             Section("챌린지") {
                 Label("패드 왼쪽은 왼손, 오른쪽은 오른손입니다. 타이밍과 손 순서를 모두 채점해요", systemImage: "gamecontroller")

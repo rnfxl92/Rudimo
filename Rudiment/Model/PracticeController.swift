@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import QuartzCore
 import UIKit
+import RudimentAudio
 
 enum GameMode: Equatable {
     /// Rhythm-game run of the selected rudiment with scoring.
@@ -44,7 +45,11 @@ final class PracticeController {
             if settings.micSensitivity != oldValue.micSensitivity {
                 engine?.setMicrophoneSensitivity(settings.micSensitivity)
             }
-            if settings.random != oldValue.random {
+            // A running routine keeps its pool: resending it would reset the engine's pattern index
+            // mid-step. (Routine tempo can't be changed while playing.)
+            let routineRunning = isPlaying && activeRoutine != nil
+            if !routineRunning,
+               settings.random != oldValue.random || settings.routineTempoPercent != oldValue.routineTempoPercent {
                 pushPatterns()
             }
             pushSettings()
@@ -57,6 +62,10 @@ final class PracticeController {
             guard selectedID != oldValue else { return }
             // A challenge is bound to the rudiment it started with; switching cancels it.
             if gameMode == .challenge { stop() }
+            if isPlaying, selectedRoutine != nil || oldValue?.hasPrefix(Routine.selectionPrefix) == true {
+                // Switching into or out of a routine restarts the transport cleanly.
+                stop()
+            }
             if !isPlaying, let rudiment = selectedRudiment {
                 bpm = library.stats(for: rudiment.id).lastBPM ?? rudiment.defaultTempo
             }
@@ -123,6 +132,7 @@ final class PracticeController {
     @ObservationIgnored private var currentRun = 0
     @ObservationIgnored private var lastSentMix: MixSettings?
     @ObservationIgnored private var lastSentConfig: SequencerConfig?
+    @ObservationIgnored private var lastSentRoutine: [RoutineStepPlan]?
 
     init(library: UserLibrary) {
         self.library = library
@@ -135,6 +145,18 @@ final class PracticeController {
     var selectedRudiment: Rudiment? {
         selectedID.flatMap { library.rudiment(id: $0) }
     }
+
+    /// The selected routine, when the selection is a routine rather than a rudiment.
+    var selectedRoutine: Routine? {
+        guard let key = selectedID, key.hasPrefix(Routine.selectionPrefix) else { return nil }
+        return library.routine(id: String(key.dropFirst(Routine.selectionPrefix.count)))
+    }
+
+    /// Routine being played right now (nil in normal practice and games).
+    var activeRoutine: Routine? { gameMode == nil ? selectedRoutine : nil }
+
+    /// Set when a routine finished; the UI shows it and clears it.
+    var completedRoutine: Routine?
 
     /// The rudiment currently heard (differs from the selection in random mode).
     var activeRudiment: Rudiment? {
@@ -161,6 +183,79 @@ final class PracticeController {
     // MARK: Game
 
     /// Next speed-ladder tempo for a rudiment: one step above the best cleared BPM.
+    /// Live playhead for smooth drawing (reads the engine directly instead of the 60 Hz snapshot).
+    /// `tick` is relative to the start of the current cycle and negative during the count-in.
+    /// One cycle as the highway should draw it.
+    struct CyclePreview {
+        var rudiment: Rudiment
+        var flipped: Bool
+        var isGap: Bool
+    }
+
+    struct LivePlayhead {
+        /// Ticks since the start of `cycles[0]`; negative during the count-in.
+        var tick: Double
+        /// The current cycle followed by the ones scheduled after it. Ends early when the run
+        /// (routine, challenge) ends. Random mode can't be predicted and repeats the current rudiment.
+        var cycles: [CyclePreview]
+        var isGap: Bool
+    }
+
+    func livePlayhead(lookaheadCycles: Int = 4) -> LivePlayhead? {
+        guard isPlaying, let engine else { return nil }
+        var snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
+        guard snap.run == currentRun, let bar = snap.bar else { return nil }
+        resolveIDs(&snap)
+        let tick = bar.isCountIn ? snap.tick - Double(bar.ticks) : snap.tick
+        return LivePlayhead(tick: tick, cycles: upcomingCycles(after: bar, rudimentID: snap.rudimentID, count: lookaheadCycles),
+                            isGap: !bar.isCountIn && bar.isGap)
+    }
+
+    /// Mirrors the sequencer's per-cycle rules (routine steps, auto-flip, gap click, challenge length)
+    /// to predict the next cycles.
+    private func upcomingCycles(after bar: BarInfo, rudimentID: String?, count: Int) -> [CyclePreview] {
+        let routine = activeRoutine
+        var step = bar.isCountIn ? 0 : max(0, bar.routineStep)
+        var inStep = bar.isCountIn ? 0 : bar.cycleInStep
+        var cycle = bar.isCountIn ? 0 : bar.cycle
+        var flipped = bar.flipped
+        var rudiment: Rudiment?
+        if let routine, routine.steps.indices.contains(step) {
+            rudiment = library.rudiment(id: routine.steps[step].rudimentID)
+        } else {
+            rudiment = rudimentID.flatMap { library.rudiment(id: $0) } ?? selectedRudiment
+        }
+        let autoFlip = gameMode == nil ? settings.autoFlipEvery : 0
+        let gap = settings.gapClick
+        let gapPeriod = gap.enabled && gameMode != .calibration ? max(1, gap.playCycles) + max(1, gap.muteCycles) : 0
+        let lastChallengeCycle = gameMode == .challenge ? selectedRudiment.map(challengeCycles(for:)) : nil
+
+        var result: [CyclePreview] = []
+        while result.count < count, let current = rudiment {
+            if let last = lastChallengeCycle, cycle >= last { break }
+            let isGap = gapPeriod > 0 && cycle % gapPeriod >= max(1, gap.playCycles)
+            result.append(CyclePreview(rudiment: current, flipped: flipped, isGap: isGap))
+            cycle += 1
+            if autoFlip > 0, cycle % autoFlip == 0 { flipped.toggle() }
+            if let routine {
+                inStep += 1
+                if inStep >= max(1, routine.steps[step].cycles) {
+                    step += 1
+                    inStep = 0
+                    rudiment = routine.steps.indices.contains(step) ? library.rudiment(id: routine.steps[step].rudimentID) : nil
+                }
+            }
+        }
+        return result
+    }
+
+    /// Call after a routine was edited so a selected routine picks up the change.
+    func routineDidChange(id: String) {
+        guard selectedRoutine?.id == id else { return }
+        if isPlaying { stop() }
+        pushPatterns()
+    }
+
     /// Call after a custom rudiment was edited so playback picks up the new pattern.
     func rudimentDidChange(id: String) {
         guard id == selectedID else { return }
@@ -302,7 +397,7 @@ final class PracticeController {
             var outcome = ChallengeOutcome(bpm: heardBPM, accuracy: keeper.accuracy, stars: keeper.stars,
                                            score: keeper.score, maxCombo: keeper.maxCombo, counts: keeper.counts)
             if let rudimentID {
-                library.recordChallenge(rudimentID: rudimentID, outcome: &outcome)
+                library.recordChallenge(rudimentID: rudimentID, outcome: &outcome, microphone: input == .microphone)
             }
             challengeResult = outcome
         case .calibration:
@@ -323,9 +418,17 @@ final class PracticeController {
     }
 
     func play() {
-        guard !isPlaying, selectedRudiment != nil || settings.random.enabled else { return }
+        guard !isPlaying, selectedRudiment != nil || settings.random.enabled || activeRoutine != nil else { return }
         let engine = makeEngineIfNeeded(microphone: gameMicrophone)
-        if settings.accel.enabled && gameMode == nil { bpm = settings.accel.startBPM }
+        if settings.accel.enabled && gameMode == nil && activeRoutine == nil { bpm = settings.accel.startBPM }
+        if let routine = activeRoutine {
+            // Every step must be playable; otherwise step numbers and completion can't line up.
+            guard !routine.steps.isEmpty, routine.missingSteps(using: library.rudiment(id:)).isEmpty else {
+                audioError = "이 루틴에 삭제된 루디먼트가 있어요. 루틴을 편집해서 해당 단계를 바꾸거나 지워 주세요."
+                return
+            }
+            bpm = scaledBPM(routine.steps[0].bpm)
+        }
         pushPatterns()
         pushSettings()
         engine.setBPM(Double(bpm))
@@ -423,6 +526,11 @@ final class PracticeController {
         engine = nil
         lastSentMix = nil
         lastSentConfig = nil
+        lastSentRoutine = nil
+    }
+
+    func scaledBPM(_ bpm: Int) -> Int {
+        min(Int(SequencerCore.maxBPM), max(Int(SequencerCore.minBPM), bpm * settings.routineTempoPercent / 100))
     }
 
     /// Returns an engine with the requested microphone configuration, rebuilding it if needed
@@ -461,6 +569,15 @@ final class PracticeController {
             pool = [quarter]
         } else if gameMode == .challenge {
             pool = selectedRudiment.map { [$0] } ?? []
+        } else if let routine = activeRoutine {
+            // Each distinct rudiment once in the pool; steps refer to it by index.
+            var unique: [Rudiment] = []
+            for step in routine.steps {
+                if !unique.contains(where: { $0.id == step.rudimentID }), let rudiment = library.rudiment(id: step.rudimentID) {
+                    unique.append(rudiment)
+                }
+            }
+            pool = unique
         } else if settings.random.enabled {
             pool = randomPool.isEmpty ? (selectedRudiment.map { [$0] } ?? []) : randomPool
             if let id = (isPlaying ? playback.rudimentID : nil) ?? selectedID,
@@ -479,7 +596,19 @@ final class PracticeController {
         poolsByGeneration = poolsByGeneration.filter { $0.key > patternGeneration - 4 }
         engine.setPatterns(pool.map(SequencerPattern.init), index: index, generation: patternGeneration,
                            refreshRandom: poolChanged)
-        if isPlaying, !settings.random.enabled, gameMode == nil {
+        var plans: [RoutineStepPlan] = []
+        if let routine = activeRoutine {
+            plans = routine.steps.compactMap { step in
+                ids.firstIndex(of: step.rudimentID).map {
+                    RoutineStepPlan(patternIndex: $0, cycles: max(1, step.cycles), bpm: Double(scaledBPM(step.bpm)))
+                }
+            }
+        }
+        if plans != lastSentRoutine {
+            engine.setRoutine(plans)
+            lastSentRoutine = plans
+        }
+        if isPlaying, !settings.random.enabled, gameMode == nil, activeRoutine == nil {
             // Selection changed mid-session: account time to the previous rudiment.
             endSegment()
             beginSegment()
@@ -506,13 +635,19 @@ final class PracticeController {
         // Games run the plain rudiment for a fixed length with a count-in.
         var accel = settings.accel
         if mode != nil { accel.enabled = false }
+        let inRoutine = mode == nil && selectedRoutine != nil
+        if inRoutine { accel.enabled = false }
+        let gap = settings.gapClick
         let config = SequencerConfig(
             autoFlipEvery: mode == nil ? settings.autoFlipEvery : 0,
             accel: accel,
-            randomEvery: settings.random.enabled && mode == nil ? max(1, settings.random.everyCycles) : 0,
+            randomEvery: settings.random.enabled && mode == nil && !inRoutine ? max(1, settings.random.everyCycles) : 0,
             countInBeats: mode == nil ? settings.countInBeats : max(4, settings.countInBeats),
             stopAfterCycles: cycles,
-            logExpected: mode != nil)
+            logExpected: mode != nil,
+            gapPlayCycles: gap.enabled && mode != .calibration ? max(1, gap.playCycles) : 0,
+            gapMuteCycles: gap.enabled && mode != .calibration ? max(1, gap.muteCycles) : 0,
+            gapMutesGuide: gap.mutesGuide)
         if mix != lastSentMix {
             engine.setMix(mix)
             lastSentMix = mix
@@ -545,6 +680,11 @@ final class PracticeController {
                 finishGame()
                 return
             }
+        } else if snap.finished, let routine = activeRoutine {
+            stop()
+            library.recordRoutineCompleted(routine)
+            completedRoutine = routine
+            return
         }
         if snap != playback {
             if snap.rudimentID != playback.rudimentID || Int(snap.bpm.rounded()) != segmentBPM {
@@ -592,7 +732,15 @@ final class PracticeController {
 
     private func beginSegment(rudimentID: String? = nil, bpm: Int? = nil) {
         segmentStart = Date()
-        segmentRudimentID = rudimentID ?? (settings.random.enabled ? playback.rudimentID : selectedID) ?? selectedID
+        if let rudimentID {
+            segmentRudimentID = rudimentID
+        } else if let routine = activeRoutine {
+            // Credit the rudiment being played, not the routine's selection key.
+            let step = playback.bar.map { max(0, $0.routineStep) } ?? 0
+            segmentRudimentID = routine.steps.indices.contains(step) ? routine.steps[step].rudimentID : nil
+        } else {
+            segmentRudimentID = (settings.random.enabled ? playback.rudimentID : selectedID) ?? selectedID
+        }
         segmentBPM = bpm ?? self.bpm
     }
 

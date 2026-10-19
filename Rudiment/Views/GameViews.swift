@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import RudimentAudio
 
 // MARK: - Tap pads
 
@@ -272,6 +273,7 @@ struct ChallengeResultView: View {
                         if outcome.newBestScore { badge("최고 점수!", color: .orange) }
                         if outcome.newBestStars { badge("별 기록 갱신", color: .yellow) }
                         if outcome.clearedLadder { badge("\(outcome.bpm) BPM 클리어", color: .green) }
+                        if outcome.completedDaily { badge("오늘의 챌린지 완료", color: .orange) }
                     }
 
                     Grid(horizontalSpacing: 24, verticalSpacing: 10) {

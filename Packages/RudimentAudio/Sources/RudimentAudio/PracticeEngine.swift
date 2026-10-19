@@ -1,39 +1,45 @@
 import AVFoundation
 import os
 
-struct MicrophoneOptions: Equatable, Sendable {
+#if os(iOS)
+
+public struct MicrophoneOptions: Equatable, Sendable {
     /// Use the voice-processing I/O unit so the app's own clicks and guide sounds are removed from
     /// the microphone signal when playing through the speaker.
-    var echoCancellation = true
+    public var echoCancellation: Bool
+
+    public init(echoCancellation: Bool = true) {
+        self.echoCancellation = echoCancellation
+    }
 }
 
 /// Hits detected by the microphone: host times (seconds) plus the current input level (0–1).
-struct MicrophoneEvents: Sendable {
-    var hitHostTimes: [Double]
-    var level: Float
+public struct MicrophoneEvents: Sendable {
+    public var hitHostTimes: [Double]
+    public var level: Float
 }
 
 /// Owns the AVAudioEngine. The render callback drives a `SequencerCore` through a `RealtimeBridge`,
 /// so the audio thread never waits on the main thread and never allocates.
-final class PracticeEngine: @unchecked Sendable {
+public final class PracticeEngine: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let bridge: RealtimeBridge
     private var metronomeSound: MetronomeSound
     private var observers: [NSObjectProtocol] = []
     private var runCounter = 0
     private var microphoneTap: MicrophoneTap?
-    let sampleRate: Double
+    public let sampleRate: Double
     /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
-    let microphone: MicrophoneOptions?
+    public let microphone: MicrophoneOptions?
 
     /// Called on the main thread when the system interrupts playback (calls, Siri, other apps).
-    var onInterruption: (() -> Void)?
+    public var onInterruption: (() -> Void)?
     /// Called on the main thread after a media-services reset. This engine must be discarded.
-    var onMediaServicesReset: (() -> Void)?
+    public var onMediaServicesReset: (() -> Void)?
     /// Called on the main thread when the output route changes (e.g. headphones connected).
-    var onRouteChange: (() -> Void)?
+    public var onRouteChange: (() -> Void)?
 
-    init(metronomeSound: MetronomeSound, microphone: MicrophoneOptions? = nil) {
+    public init(metronomeSound: MetronomeSound, microphone: MicrophoneOptions? = nil) {
         self.microphone = microphone
         let session = AVAudioSession.sharedInstance()
         if let microphone {
@@ -110,7 +116,7 @@ final class PracticeEngine: @unchecked Sendable {
 
     /// Starts hit detection on the microphone. `handler` is called on the main thread.
     /// The engine must have been created with `microphone` options and be running.
-    func startMicrophone(sensitivity: Double, handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
+    public func startMicrophone(sensitivity: Double, handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
         guard microphone != nil else { return }
         stopMicrophone()
         if !engine.isRunning { try engine.start() }
@@ -128,11 +134,11 @@ final class PracticeEngine: @unchecked Sendable {
         microphoneTap = tap
     }
 
-    func setMicrophoneSensitivity(_ sensitivity: Double) {
+    public func setMicrophoneSensitivity(_ sensitivity: Double) {
         microphoneTap?.setSensitivity(sensitivity)
     }
 
-    func stopMicrophone() {
+    public func stopMicrophone() {
         guard microphoneTap != nil else { return }
         engine.inputNode.removeTap(onBus: 0)
         microphoneTap = nil
@@ -143,7 +149,7 @@ final class PracticeEngine: @unchecked Sendable {
     /// Starts the sequencer. Throws if the audio engine could not be started; nothing is playing then.
     /// Returns the run number that snapshots and expected notes of this run will carry.
     @discardableResult
-    func start(seed: UInt64? = nil) throws -> Int {
+    public func start(seed: UInt64? = nil) throws -> Int {
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(true)
         if !engine.isRunning {
@@ -155,34 +161,38 @@ final class PracticeEngine: @unchecked Sendable {
         return runCounter
     }
 
-    func stop() {
+    public func stop() {
         bridge.send(.stop)
     }
 
     // MARK: Configuration
 
-    func setPatterns(_ patterns: [SequencerPattern], index: Int, generation: Int, refreshRandom: Bool) {
+    public func setPatterns(_ patterns: [SequencerPattern], index: Int, generation: Int, refreshRandom: Bool) {
         bridge.send(.setPatterns(patterns, index: index, generation: generation, refreshRandom: refreshRandom))
     }
 
-    func setMix(_ mix: MixSettings) {
+    public func setRoutine(_ steps: [RoutineStepPlan]) {
+        bridge.send(.setRoutine(steps))
+    }
+
+    public func setMix(_ mix: MixSettings) {
         // Resolve the groove here so the audio thread never touches the lazily built groove table.
         bridge.send(.setMix(mix, mix.groove.groove))
     }
 
-    func setConfig(_ config: SequencerConfig) {
+    public func setConfig(_ config: SequencerConfig) {
         bridge.send(.setConfig(config))
     }
 
-    func setBPM(_ bpm: Double) {
+    public func setBPM(_ bpm: Double) {
         bridge.send(.setBPM(bpm))
     }
 
-    func setFlipped(_ flipped: Bool) {
+    public func setFlipped(_ flipped: Bool) {
         bridge.send(.setFlipped(flipped))
     }
 
-    func setMetronomeSound(_ sound: MetronomeSound) {
+    public func setMetronomeSound(_ sound: MetronomeSound) {
         guard sound != metronomeSound else { return }
         metronomeSound = sound
         let metro = SoundBank.metronomeSamples(sampleRate: sampleRate, sound: sound)
@@ -193,15 +203,15 @@ final class PracticeEngine: @unchecked Sendable {
 
     // MARK: State
 
-    func snapshot(atHostSeconds host: Double? = nil) -> PlaybackSnapshot {
+    public func snapshot(atHostSeconds host: Double? = nil) -> PlaybackSnapshot {
         bridge.publishedState().snapshot(atHostSeconds: host)
     }
 
-    func musicalSample(atHostSeconds host: Double) -> Double {
+    public func musicalSample(atHostSeconds host: Double) -> Double {
         bridge.publishedState().musicalSample(atHostSeconds: host)
     }
 
-    func drainExpected() -> [ExpectedNote] {
+    public func drainExpected() -> [ExpectedNote] {
         bridge.drainExpected()
     }
 
@@ -274,4 +284,4 @@ private final class MicrophoneTap: @unchecked Sendable {
         }
     }
 }
-
+#endif

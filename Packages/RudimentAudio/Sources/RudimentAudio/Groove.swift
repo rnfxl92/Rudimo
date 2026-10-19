@@ -1,11 +1,11 @@
 import Foundation
 
-enum GrooveStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+public enum GrooveStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case off, rock, funk, shuffle, hiphop, march
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .off: "없음"
         case .rock: "록"

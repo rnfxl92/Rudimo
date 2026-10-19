@@ -1,4 +1,5 @@
 import Foundation
+import RudimentAudio
 
 enum Grade: String, CaseIterable, Sendable {
     case perfect, good, ok, wrongHand, miss

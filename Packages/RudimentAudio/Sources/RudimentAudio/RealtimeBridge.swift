@@ -10,6 +10,7 @@ enum EngineCommand {
     case setFlipped(Bool)
     case setOutputLatency(Int)
     case setSample(index: Int, samples: [Float])
+    case setRoutine([RoutineStepPlan])
     case start(seed: UInt64?)
     case stop
 }
@@ -20,6 +21,7 @@ enum EngineGarbage {
     case patterns([SequencerPattern])
     case groove(Groove?)
     case samples([Float])
+    case routine([RoutineStepPlan])
 }
 
 /// Connects the main thread and the audio render callback without the audio thread ever blocking:
@@ -119,6 +121,10 @@ final class RealtimeBridge: @unchecked Sendable {
             var old = samples
             swap(&context.core.samples[index], &old)
             discard(.samples(old), in: context)
+        case .setRoutine(let steps):
+            var old = steps
+            swap(&context.core.routine, &old)
+            discard(.routine(old), in: context)
         case .start(let seed):
             context.core.start(seed: seed)
         case .stop:
@@ -140,6 +146,17 @@ final class RealtimeBridge: @unchecked Sendable {
     /// Runs `body` while holding the mailbox lock (tests only).
     func holdLockForTesting(_ body: () -> Void) {
         mailbox.withLockUnchecked { _ in body() }
+    }
+
+    /// Calls `render` `count` times from inside this (optimized) module, the way the audio
+    /// callback does, so allocation tests measure the real render path (tests only).
+    func renderRepeatedlyForTesting(count: Int, frames: Int, left: UnsafeMutablePointer<Float>,
+                                    right: UnsafeMutablePointer<Float>, sampleRate: Double) {
+        var i = 0
+        while i < count {
+            render(frames: frames, left: left, right: right, hostSeconds: Double(i * frames) / sampleRate)
+            i += 1
+        }
     }
     #endif
 

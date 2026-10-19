@@ -1,11 +1,13 @@
 import AVFoundation
 
-enum MicrophonePermission {
-    enum State {
+#if os(iOS)
+
+public enum MicrophonePermission {
+    public enum State {
         case undetermined, denied, granted
     }
 
-    static var current: State {
+    public static var current: State {
         switch AVAudioApplication.shared.recordPermission {
         case .granted: .granted
         case .denied: .denied
@@ -13,7 +15,8 @@ enum MicrophonePermission {
         }
     }
 
-    static func request() async -> Bool {
+    public static func request() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
     }
 }
+#endif

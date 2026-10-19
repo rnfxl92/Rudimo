@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RudimentAudio
 
 struct RudimentStats: Codable, Equatable {
     var lastBPM: Int?
@@ -25,9 +26,11 @@ struct ChallengeOutcome: Equatable {
     var newBestStars = false
     var newBestScore = false
     var clearedLadder = false
+    var completedDaily = false
 }
 
-/// User-owned data: custom rudiments, per-rudiment stats and practice time. Stored as JSON.
+/// User-owned data: custom rudiments and routines, per-rudiment stats, practice time and progress
+/// (XP, badges, daily challenges). Stored as JSON.
 @MainActor
 @Observable
 final class UserLibrary {
@@ -35,11 +38,86 @@ final class UserLibrary {
         var customRudiments: [Rudiment] = []
         var stats: [String: RudimentStats] = [:]
         var dailySeconds: [String: Double] = [:]
+        var customRoutines: [Routine] = []
+        var xp: Int?
+        var badges: [String: Date] = [:]
+        var dailyCompleted: [String: String] = [:]
+        var challengesPlayed = 0
+        var micChallengesPlayed = 0
+        var routinesCompleted = 0
+
+        init() {}
+
+        /// Records that could not be decoded and were skipped (the file is backed up if non-zero).
+        var droppedRecords = 0
+
+        private enum CodingKeys: String, CodingKey {
+            case customRudiments, stats, dailySeconds, customRoutines, xp, badges, dailyCompleted
+            case challengesPlayed, micChallengesPlayed, routinesCompleted
+        }
+
+        /// Missing fields (older files) get defaults. Malformed *records* are skipped one by one and
+        /// counted, so one bad entry never empties a whole collection; a malformed container throws.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func list<T: Decodable>(_ key: CodingKeys) throws -> [T] {
+                let items = try c.decodeIfPresent([Lossy<T>].self, forKey: key) ?? []
+                droppedRecords += items.filter { $0.value == nil }.count
+                return items.compactMap(\.value)
+            }
+            func map<T: Decodable>(_ key: CodingKeys) throws -> [String: T] {
+                let items = try c.decodeIfPresent([String: Lossy<T>].self, forKey: key) ?? [:]
+                droppedRecords += items.values.filter { $0.value == nil }.count
+                return items.compactMapValues(\.value)
+            }
+            customRudiments = try list(.customRudiments)
+            customRoutines = try list(.customRoutines)
+            stats = try map(.stats)
+            dailySeconds = try map(.dailySeconds)
+            badges = try map(.badges)
+            dailyCompleted = try map(.dailyCompleted)
+            xp = try c.decodeIfPresent(Int.self, forKey: .xp)
+            challengesPlayed = try c.decodeIfPresent(Int.self, forKey: .challengesPlayed) ?? 0
+            micChallengesPlayed = try c.decodeIfPresent(Int.self, forKey: .micChallengesPlayed) ?? 0
+            routinesCompleted = try c.decodeIfPresent(Int.self, forKey: .routinesCompleted) ?? 0
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(customRudiments, forKey: .customRudiments)
+            try c.encode(customRoutines, forKey: .customRoutines)
+            try c.encode(stats, forKey: .stats)
+            try c.encode(dailySeconds, forKey: .dailySeconds)
+            try c.encode(badges, forKey: .badges)
+            try c.encode(dailyCompleted, forKey: .dailyCompleted)
+            try c.encodeIfPresent(xp, forKey: .xp)
+            try c.encode(challengesPlayed, forKey: .challengesPlayed)
+            try c.encode(micChallengesPlayed, forKey: .micChallengesPlayed)
+            try c.encode(routinesCompleted, forKey: .routinesCompleted)
+        }
+    }
+
+    /// Decodes a value or nil instead of failing the surrounding collection.
+    private struct Lossy<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws {
+            value = try? T(from: decoder)
+        }
     }
 
     private(set) var customRudiments: [Rudiment] = []
     private(set) var stats: [String: RudimentStats] = [:]
     private(set) var dailySeconds: [String: Double] = [:]
+    private(set) var customRoutines: [Routine] = []
+    private(set) var xp = 0
+    private(set) var badges: [String: Date] = [:]
+    /// Day key → rudiment ID of completed daily challenges.
+    private(set) var dailyCompleted: [String: String] = [:]
+    private(set) var challengesPlayed = 0
+    private(set) var micChallengesPlayed = 0
+    private(set) var routinesCompleted = 0
+    /// Toasts waiting to be shown, oldest first.
+    private(set) var celebrations: [Celebration] = []
 
     @ObservationIgnored private let fileURL: URL?
 
@@ -48,16 +126,31 @@ final class UserLibrary {
         guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
         do {
             let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+            if snapshot.droppedRecords > 0 { Self.backUp(fileURL) }
             customRudiments = snapshot.customRudiments
             stats = snapshot.stats
             dailySeconds = snapshot.dailySeconds
+            customRoutines = snapshot.customRoutines
+            badges = snapshot.badges
+            dailyCompleted = snapshot.dailyCompleted
+            challengesPlayed = snapshot.challengesPlayed
+            micChallengesPlayed = snapshot.micChallengesPlayed
+            routinesCompleted = snapshot.routinesCompleted
+            // Data from before XP existed: credit past practice and stars once.
+            xp = snapshot.xp ?? (Leveling.practiceXP(seconds: dailySeconds.values.reduce(0, +)) + totalStars * 20)
+            if snapshot.xp == nil {
+                for badge in BadgeCatalog.all where badge.isEarned(facts) { badges[badge.id] = Date() }
+            }
         } catch {
-            // Never overwrite data we could not read: keep a copy before the next save replaces it.
-            let stamp = Int(Date().timeIntervalSince1970)
-            let backup = fileURL.deletingLastPathComponent()
-                .appendingPathComponent("userdata.unreadable-\(stamp).json")
-            try? FileManager.default.copyItem(at: fileURL, to: backup)
+            Self.backUp(fileURL)
         }
+    }
+
+    /// Never overwrite data we could not fully read: keep a copy before the next save replaces it.
+    private static func backUp(_ fileURL: URL) {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backup = fileURL.deletingLastPathComponent().appendingPathComponent("userdata.unreadable-\(stamp).json")
+        try? FileManager.default.copyItem(at: fileURL, to: backup)
     }
 
     nonisolated static var defaultURL: URL? {
@@ -105,18 +198,26 @@ final class UserLibrary {
 
     func record(rudimentID: String, seconds: Double, bpm: Int) {
         guard seconds > 0 else { return }
-        var entry = stats[rudimentID, default: RudimentStats()]
-        entry.practiceSeconds += seconds
-        entry.lastBPM = bpm
-        entry.bestBPM = max(entry.bestBPM ?? 0, bpm)
-        entry.lastPracticed = Date()
-        stats[rudimentID] = entry
+        if stats[rudimentID] != nil || rudiment(id: rudimentID) != nil {
+            var entry = stats[rudimentID, default: RudimentStats()]
+            entry.practiceSeconds += seconds
+            entry.lastBPM = bpm
+            entry.bestBPM = max(entry.bestBPM ?? 0, bpm)
+            entry.lastPracticed = Date()
+            stats[rudimentID] = entry
+        }
         dailySeconds[Self.dayKey(Date()), default: 0] += seconds
+        // Fractional XP is carried as practice time; award whole points per completed 10 s.
+        let before = Leveling.practiceXP(seconds: totalSeconds - seconds)
+        addXP(Leveling.practiceXP(seconds: totalSeconds) - before)
+        evaluateBadges()
         save()
     }
 
     /// Stores a finished challenge and flags which records it broke.
-    func recordChallenge(rudimentID: String, outcome: inout ChallengeOutcome) {
+    func recordChallenge(rudimentID: String, outcome: inout ChallengeOutcome, microphone: Bool = false) {
+        // Today's goal is derived from the ladder; read it before this run raises the ladder.
+        let today = dailyChallenge()
         var entry = stats[rudimentID, default: RudimentStats()]
         if outcome.stars > (entry.bestStars ?? 0) {
             entry.bestStars = outcome.stars
@@ -132,7 +233,74 @@ final class UserLibrary {
             outcome.clearedLadder = true
         }
         stats[rudimentID] = entry
+        challengesPlayed += 1
+        if microphone { micChallengesPlayed += 1 }
+        addXP(Leveling.challengeXP(stars: outcome.stars, accuracy: outcome.accuracy, microphone: microphone))
+        if dailyCompleted[today.dayKey] == nil, today.isMet(by: outcome, rudimentID: rudimentID) {
+            dailyCompleted[today.dayKey] = rudimentID
+            outcome.completedDaily = true
+            celebrations.append(Celebration(kind: .daily))
+            addXP(Leveling.dailyXP)
+        }
+        evaluateBadges()
         save()
+    }
+
+    func recordRoutineCompleted(_ routine: Routine) {
+        routinesCompleted += 1
+        celebrations.append(Celebration(kind: .routine(routine.name)))
+        addXP(Leveling.routineXP)
+        evaluateBadges()
+        save()
+    }
+
+    // MARK: Progress
+
+    var level: (level: Int, progress: Int, needed: Int) { Leveling.level(for: xp) }
+
+    func dailyChallenge(for date: Date = Date()) -> DailyChallenge {
+        DailyChallenge.forDay(Self.dayKey(date)) { self.stats(for: $0) }
+    }
+
+    var isTodayDailyDone: Bool { dailyCompleted[Self.dayKey(Date())] != nil }
+
+    var facts: ProgressFacts {
+        let practiced = stats.filter { $0.value.practiceSeconds > 0 }.map(\.key)
+        let pasIDs = Set(RudimentLibrary.all.filter { $0.number != nil }.map(\.id))
+        return ProgressFacts(
+            totalSeconds: totalSeconds,
+            streakDays: streakDays,
+            practicedRudiments: practiced.count,
+            practicedPAS: practiced.filter { pasIDs.contains($0) }.count,
+            totalStars: totalStars,
+            threeStarRudiments: stats.values.filter { ($0.bestStars ?? 0) >= 3 }.count,
+            clearedLadderMaxBPM: stats.values.compactMap(\.ladderBPM).max() ?? 0,
+            challengesPlayed: challengesPlayed,
+            micChallengesPlayed: micChallengesPlayed,
+            routinesCompleted: routinesCompleted,
+            dailyCompleted: dailyCompleted.count,
+            customRudiments: customRudiments.count,
+            level: level.level)
+    }
+
+    func dismissCelebration() {
+        if !celebrations.isEmpty { celebrations.removeFirst() }
+    }
+
+    private func addXP(_ amount: Int) {
+        guard amount > 0 else { return }
+        let before = level.level
+        xp += amount
+        let after = level.level
+        if after > before { celebrations.append(Celebration(kind: .level(after))) }
+    }
+
+    private func evaluateBadges() {
+        let facts = self.facts
+        for badge in BadgeCatalog.all where badges[badge.id] == nil && badge.isEarned(facts) {
+            badges[badge.id] = Date()
+            celebrations.append(Celebration(kind: .badge(badge.id)))
+        }
     }
 
     var totalStars: Int { stats.values.reduce(0) { $0 + ($1.bestStars ?? 0) } }
@@ -143,6 +311,27 @@ final class UserLibrary {
         } else {
             customRudiments.append(rudiment)
         }
+        evaluateBadges()
+        save()
+    }
+
+    // MARK: Routines
+
+    var allRoutines: [Routine] { RoutineLibrary.all + customRoutines }
+
+    func routine(id: String) -> Routine? { allRoutines.first { $0.id == id } }
+
+    func saveRoutine(_ routine: Routine) {
+        if let index = customRoutines.firstIndex(where: { $0.id == routine.id }) {
+            customRoutines[index] = routine
+        } else {
+            customRoutines.append(routine)
+        }
+        save()
+    }
+
+    func deleteRoutine(id: String) {
+        customRoutines.removeAll { $0.id == id }
         save()
     }
 
@@ -160,7 +349,17 @@ final class UserLibrary {
 
     private func save() {
         guard let fileURL else { return }
-        let snapshot = Snapshot(customRudiments: customRudiments, stats: stats, dailySeconds: dailySeconds)
+        var snapshot = Snapshot()
+        snapshot.customRudiments = customRudiments
+        snapshot.stats = stats
+        snapshot.dailySeconds = dailySeconds
+        snapshot.customRoutines = customRoutines
+        snapshot.xp = xp
+        snapshot.badges = badges
+        snapshot.dailyCompleted = dailyCompleted
+        snapshot.challengesPlayed = challengesPlayed
+        snapshot.micChallengesPlayed = micChallengesPlayed
+        snapshot.routinesCompleted = routinesCompleted
         if let data = try? JSONEncoder().encode(snapshot) {
             try? data.write(to: fileURL, options: .atomic)
         }

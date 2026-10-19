@@ -1,4 +1,5 @@
 import SwiftUI
+import RudimentAudio
 
 @main
 struct RudimentApp: App {
@@ -24,20 +25,25 @@ enum SheetKind: Identifiable {
     case settings
     case stats
     case legend
+    case progress
     case editor(Rudiment?)
+    case routineEditor(Routine?)
 
     var id: String {
         switch self {
         case .settings: "settings"
         case .stats: "stats"
         case .legend: "legend"
+        case .progress: "progress"
         case .editor(let rudiment): "editor-\(rudiment?.id ?? "new")"
+        case .routineEditor(let routine): "routine-\(routine?.id ?? "new")"
         }
     }
 }
 
 struct ContentView: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(UserLibrary.self) private var library
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var sheet: SheetKind?
@@ -48,7 +54,15 @@ struct ContentView: View {
             LibraryView(selection: $controller.selectedID, sheet: $sheet)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
         } detail: {
-            PracticeView(sheet: $sheet)
+            if let routine = controller.selectedRoutine {
+                RoutineView(routine: routine, sheet: $sheet)
+            } else {
+                PracticeView(sheet: $sheet)
+            }
+        }
+        .overlay(alignment: .top) {
+            CelebrationBanner()
+                .animation(.spring(duration: 0.35), value: library.celebrations.first?.id)
         }
         .alert("오디오 오류", isPresented: Binding(get: { controller.audioError != nil },
                                               set: { if !$0 { controller.audioError = nil } })) {
@@ -61,7 +75,9 @@ struct ContentView: View {
             case .settings: SettingsView()
             case .stats: StatsView()
             case .legend: NavigationStack { LegendView() }
+            case .progress: ProgressScreen()
             case .editor(let rudiment): RudimentEditorView(original: rudiment)
+            case .routineEditor(let routine): RoutineEditorView(original: routine)
             }
         }
     }

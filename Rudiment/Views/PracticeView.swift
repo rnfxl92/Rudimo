@@ -1,4 +1,5 @@
 import SwiftUI
+import RudimentAudio
 
 struct PracticeView: View {
     @Environment(PracticeController.self) private var controller
@@ -167,29 +168,48 @@ struct PracticeView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
+                if bar?.isGap == true {
+                    Label("혼자 유지", systemImage: "speaker.slash")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
                 Spacer()
                 if controller.isPlaying {
                     Text("반복 \(playback.cycle + 1)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                Picker("표기", selection: Binding(get: { controller.settings.notationStyle },
+                                                set: { controller.settings.notationStyle = $0 })) {
+                    ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
             }
-            NotationView(rudiment: rudiment,
-                         flipped: controller.flipped,
-                         playheadTick: isThisRudiment ? playback.tick : nil,
-                         blinkBeats: controller.settings.visualBlink,
-                         large: isRegular)
+            if controller.settings.notationStyle == .highway {
+                HighwayView(rudiment: rudiment, large: isRegular)
+            } else {
+                NotationView(rudiment: rudiment,
+                             flipped: controller.flipped,
+                             playheadTick: isThisRudiment ? playback.tick : nil,
+                             blinkBeats: controller.settings.visualBlink,
+                             large: isRegular)
+            }
         }
         .padding(isRegular ? 24 : 16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
-        .overlay {
+        .overlay(alignment: controller.settings.notationStyle == .highway ? .topTrailing : .center) {
             if let bar, bar.isCountIn {
                 let remaining = bar.ticks / Timing.ticksPerBeat - Int(playback.tick) / Timing.ticksPerBeat
+                let highway = controller.settings.notationStyle == .highway
+                // On the highway the notes are already approaching: keep the count small and out of the way.
                 Text("\(remaining)")
-                    .font(.system(size: isRegular ? 120 : 80, weight: .heavy, design: .rounded))
+                    .font(.system(size: highway ? 44 : (isRegular ? 120 : 80), weight: .heavy, design: .rounded))
                     .foregroundStyle(.tint)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(highway ? 16 : 0)
+                    .frame(maxWidth: highway ? nil : .infinity, maxHeight: highway ? nil : .infinity)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .padding(highway ? 12 : 0)
                     .contentTransition(.numericText(countsDown: true))
                     .animation(.snappy, value: remaining)
             }
@@ -365,6 +385,8 @@ struct QuickOptionsPanel: View {
                 toggleTile("카운트인", systemImage: "4.circle",
                            isOn: Binding(get: { controller.settings.countInBeats > 0 },
                                          set: { controller.settings.countInBeats = $0 ? 4 : 0 }))
+                toggleTile("갭 클릭", systemImage: "speaker.slash",
+                           isOn: $controller.settings.gapClick.enabled)
             }
 
             Button {

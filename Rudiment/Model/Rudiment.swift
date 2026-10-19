@@ -1,38 +1,5 @@
 import Foundation
-
-/// All timing inside a pattern is expressed in ticks; one beat (quarter note) = 24 ticks.
-/// 24 divides evenly into 8ths (12), 8th triplets (8), 16ths (6), 16th triplets (4) and 32nds (3).
-enum Timing {
-    static let ticksPerBeat = 24
-}
-
-enum Hand: String, Codable, Hashable, Sendable {
-    case right = "R"
-    case left = "L"
-
-    var flipped: Hand { self == .right ? .left : .right }
-}
-
-enum Ornament: String, Codable, Hashable, Sendable, CaseIterable {
-    case none
-    case flam   // one grace note from the opposite hand
-    case drag   // two grace notes (diddle) from the opposite hand
-    case buzz   // multiple-bounce stroke
-}
-
-struct Stroke: Codable, Hashable, Sendable {
-    var tick: Int
-    var hand: Hand
-    var accent: Bool = false
-    var ornament: Ornament = .none
-
-    func flipped(_ flip: Bool) -> Stroke {
-        guard flip else { return self }
-        var copy = self
-        copy.hand = hand.flipped
-        return copy
-    }
-}
+import RudimentAudio
 
 enum RudimentCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     case rolls, diddles, flams, drags, warmups, custom
@@ -151,5 +118,11 @@ enum PatternParser {
             tick += length * unit
         }
         return (strokes, tick)
+    }
+}
+
+extension SequencerPattern {
+    init(_ rudiment: Rudiment) {
+        self.init(rudimentID: rudiment.id, beats: rudiment.beats, strokes: rudiment.strokes)
     }
 }

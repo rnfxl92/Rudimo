@@ -1,4 +1,5 @@
 import SwiftUI
+import RudimentAudio
 
 struct LibraryView: View {
     @Environment(UserLibrary.self) private var library
@@ -25,6 +26,9 @@ struct LibraryView: View {
         List(selection: $selection) {
             if query.isEmpty {
                 summarySection
+            }
+            if query.isEmpty {
+                routineSection
             }
             if !favorites.isEmpty {
                 Section("즐겨찾기") {
@@ -60,6 +64,8 @@ struct LibraryView: View {
                     Label("새 루디먼트", systemImage: "square.and.pencil")
                 }
                 Menu {
+                    Button { sheet = .progress } label: { Label("내 진행 · 배지", systemImage: "rosette") }
+                    Button { sheet = .routineEditor(nil) } label: { Label("새 루틴", systemImage: "list.bullet.rectangle") }
                     Button { sheet = .stats } label: { Label("연습 기록", systemImage: "chart.bar") }
                     Button { sheet = .legend } label: { Label("기호 설명", systemImage: "questionmark.circle") }
                     Button { sheet = .settings } label: { Label("설정", systemImage: "gearshape") }
@@ -93,6 +99,58 @@ struct LibraryView: View {
             .padding(.vertical, 4)
             .contentShape(Rectangle())
             .onTapGesture { sheet = .stats }
+
+            Button {
+                sheet = .progress
+            } label: {
+                let level = library.level
+                HStack(spacing: 12) {
+                    Text("Lv \(level.level)")
+                        .font(.headline.monospacedDigit())
+                    ProgressView(value: Double(level.progress), total: Double(max(1, level.needed)))
+                    Spacer(minLength: 4)
+                    Label(library.isTodayDailyDone ? "오늘 완료" : "오늘의 챌린지",
+                          systemImage: library.isTodayDailyDone ? "checkmark.seal.fill" : "calendar.badge.clock")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(library.isTodayDailyDone ? .green : .orange)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var routineSection: some View {
+        Section {
+            ForEach(library.allRoutines) { routine in
+                HStack {
+                    Image(systemName: "list.bullet.rectangle")
+                        .foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(routine.name).font(.body.weight(.medium))
+                        let minutes = Int((routine.duration(using: library.rudiment(id:)) / 60).rounded())
+                        Text("\(routine.steps.count)단계 · 약 \(max(1, minutes))분")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .tag(Optional(routine.selectionKey))
+                .contextMenu {
+                    if !routine.isBuiltIn {
+                        Button { sheet = .routineEditor(routine) } label: { Label("편집", systemImage: "pencil") }
+                        Button(role: .destructive) {
+                            if selection == routine.selectionKey { selection = RudimentLibrary.all.first?.id }
+                            library.deleteRoutine(id: routine.id)
+                        } label: { Label("삭제", systemImage: "trash") }
+                    }
+                }
+            }
+            Button {
+                sheet = .routineEditor(nil)
+            } label: {
+                Label("새 루틴 만들기", systemImage: "plus.circle")
+            }
+        } header: {
+            Label("루틴", systemImage: "list.bullet.rectangle")
         }
     }
 

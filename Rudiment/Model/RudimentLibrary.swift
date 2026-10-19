@@ -1,4 +1,5 @@
 import Foundation
+import RudimentAudio
 
 enum RudimentLibrary {
     // Note-value units in ticks (see Timing.ticksPerBeat).
