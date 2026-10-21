@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A1B2C3D4E5F600000000003F /* RudimentAudio in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F600000000003D /* RudimentAudio */; };
 		A1B2C3D4E5F6000000000040 /* RudimentAudio in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F600000000003E /* RudimentAudio */; };
+		A1B2C3D4E5F6000000000043 /* RudimentAudio in Embed Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F600000000003D /* RudimentAudio */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -20,6 +21,20 @@
 			remoteInfo = Rudiment;
 		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1B2C3D4E5F6000000000042 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A1B2C3D4E5F6000000000043 /* RudimentAudio in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1B2C3D4E5F600000000000B /* Rudiment.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Rudiment.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -91,6 +106,7 @@
 				A1B2C3D4E5F600000000000E /* Sources */,
 				A1B2C3D4E5F600000000000D /* Frameworks */,
 				A1B2C3D4E5F600000000000F /* Resources */,
+				A1B2C3D4E5F6000000000042 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
