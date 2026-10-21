@@ -179,22 +179,9 @@ struct PracticeView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Picker(String(localized: "표기"), selection: Binding(get: { controller.settings.notationStyle },
-                                                set: { controller.settings.notationStyle = $0 })) {
-                    ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
             }
-            if controller.settings.notationStyle == .highway {
-                HighwayView(rudiment: rudiment, large: isRegular)
-            } else {
-                NotationView(rudiment: rudiment,
-                             flipped: controller.flipped,
-                             playheadTick: isThisRudiment ? playback.tick : nil,
-                             blinkBeats: controller.settings.visualBlink,
-                             large: isRegular)
-            }
+            NotationStylePicker()
+            RudimentNotation(rudiment: rudiment, playheadTick: isThisRudiment ? playback.tick : nil, large: isRegular)
         }
         .padding(isRegular ? 24 : 16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
@@ -253,7 +240,17 @@ struct TempoPanel: View {
                     .font(.headline)
                     .foregroundStyle(.secondary)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "템포"))
+            .accessibilityValue(String(localized: "\(controller.bpm) BPM"))
+            // Swipe up/down with VoiceOver to change the tempo.
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: controller.nudgeTempo(1)
+                case .decrement: controller.nudgeTempo(-1)
+                @unknown default: break
+                }
+            }
 
             HStack(spacing: 10) {
                 nudge(-5)
@@ -421,6 +418,7 @@ struct ChallengeCard: View {
     @Environment(PracticeController.self) private var controller
     @Environment(UserLibrary.self) private var library
     let rudiment: Rudiment
+    @State private var showHistory = false
 
     var body: some View {
         let stats = library.stats(for: rudiment.id)
@@ -430,6 +428,15 @@ struct ChallengeCard: View {
                 Label(String(localized: "챌린지"), systemImage: "gamecontroller.fill")
                     .font(.headline)
                 Spacer()
+                if library.challengeHistory[rudiment.id]?.isEmpty == false {
+                    Button {
+                        showHistory = true
+                    } label: {
+                        Label(String(localized: "기록"), systemImage: "chart.xyaxis.line")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                }
                 StarsView(stars: stats.bestStars ?? 0, size: 16)
             }
             Picker(String(localized: "입력"), selection: Binding(get: { controller.settings.challengeInput },
@@ -469,6 +476,9 @@ struct ChallengeCard: View {
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+        .sheet(isPresented: $showHistory) {
+            ChallengeHistoryView(rudiment: rudiment)
+        }
     }
 
     private func record(_ title: String, _ value: String) -> some View {

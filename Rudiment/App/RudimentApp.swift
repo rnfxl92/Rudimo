@@ -5,6 +5,7 @@ import RudimentAudio
 struct RudimentApp: App {
     @State private var library: UserLibrary
     @State private var controller: PracticeController
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let library = UserLibrary()
@@ -17,6 +18,11 @@ struct RudimentApp: App {
             ContentView()
                 .environment(library)
                 .environment(controller)
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                PracticeReminder.reschedule(settings: controller.settings, library: library)
+            }
         }
     }
 }

@@ -18,13 +18,14 @@ enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum NotationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    case sticking, highway
+    case sticking, staff, highway
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .sticking: String(localized: "스티킹")
+        case .staff: String(localized: "악보")
         case .highway: String(localized: "하이웨이")
         }
     }
@@ -97,6 +98,11 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     /// Tempo scale applied to routine steps, in percent.
     var routineTempoPercent = 100
 
+    // Daily practice reminder
+    var reminderEnabled = false
+    var reminderHour = 19
+    var reminderMinute = 0
+
     /// Offset for the active challenge input.
     var activeInputOffsetMs: Double {
         challengeInput == .microphone ? micOffsetMs : inputOffsetMs
@@ -152,6 +158,7 @@ extension PracticeSettings {
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
         case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs
         case gapClick, notationStyle, routineTempoPercent
+        case reminderEnabled, reminderHour, reminderMinute
     }
 
     /// Tolerant decoding: settings saved by older versions keep their values and new keys get defaults.
@@ -187,6 +194,9 @@ extension PracticeSettings {
         load(.gapClick, into: &gapClick)
         load(.notationStyle, into: &notationStyle)
         load(.routineTempoPercent, into: &routineTempoPercent)
+        load(.reminderEnabled, into: &reminderEnabled)
+        load(.reminderHour, into: &reminderHour)
+        load(.reminderMinute, into: &reminderMinute)
     }
 }
 

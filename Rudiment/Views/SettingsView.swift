@@ -7,6 +7,7 @@ struct SettingsView: View {
     /// When opened from the practice screen, hide app-level sections.
     var practiceOnly = false
     @State private var showCalibration = false
+    @State private var notificationsDenied = false
 
     var body: some View {
         @Bindable var controller = controller
@@ -144,6 +145,44 @@ struct SettingsView: View {
                     Text(String(localized: "마이크 판정"))
                 } footer: {
                     Text(String(localized: "실제 연습 패드나 스네어를 치면 마이크가 타격 순간을 감지해 채점해요. 손은 구분하지 않아요. 주변 소리를 타격으로 잡으면 감도를 낮추고, 약한 타격을 놓치면 올리세요. 이어폰을 쓰면 앱 소리가 마이크에 들어가지 않아 더 정확해요."))
+                }
+
+                if !practiceOnly {
+                    Section {
+                        Toggle(String(localized: "매일 연습 알림"), isOn: Binding(
+                            get: { controller.settings.reminderEnabled },
+                            set: { isOn in
+                                if isOn {
+                                    Task {
+                                        let granted = await PracticeReminder.enable()
+                                        notificationsDenied = !granted
+                                        controller.settings.reminderEnabled = granted
+                                    }
+                                } else {
+                                    controller.settings.reminderEnabled = false
+                                }
+                            }))
+                        if controller.settings.reminderEnabled {
+                            DatePicker(String(localized: "알림 시간"), selection: Binding(
+                                get: {
+                                    Calendar.current.date(bySettingHour: controller.settings.reminderHour,
+                                                          minute: controller.settings.reminderMinute,
+                                                          second: 0, of: Date()) ?? Date()
+                                },
+                                set: { date in
+                                    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                                    controller.settings.reminderHour = parts.hour ?? 19
+                                    controller.settings.reminderMinute = parts.minute ?? 0
+                                }), displayedComponents: .hourAndMinute)
+                        }
+                    } header: {
+                        Text(String(localized: "연습 알림"))
+                    } footer: {
+                        Text(notificationsDenied
+                             ? String(localized: "알림이 꺼져 있어요. 설정 앱 > Rudiment > 알림에서 허용해 주세요.")
+                             : String(localized: "정한 시간에 오늘의 챌린지와 연속 기록을 알려줘요. 그날 이미 연습했다면 알리지 않아요."))
+                    }
+                    .task { notificationsDenied = await PracticeReminder.authorizationDenied() }
                 }
 
                 Section {

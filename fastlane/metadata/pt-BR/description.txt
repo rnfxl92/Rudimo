@@ -1,0 +1,20 @@
+Rudiment é um app de prática para bateristas. Estude os 40 rudimentos internacionais da PAS, além de aquecimentos e estudos de acentos, com metrônomo e guia de bateria precisos.
+
+Prática
+• Três visualizações: sticking, partitura e rodovia de notas
+• 20–240 BPM, tap tempo, último e melhor andamento de cada rudimento
+• Trocar de mão, troca automática e ouvir só uma mão
+• Speed builder, rudimentos aleatórios e clique com pausas
+• Acompanhamentos de rock, funk, shuffle, hip-hop e marcha
+• Rotinas: encadeie rudimentos com repetições e andamentos definidos
+
+Desafios
+• Toque nos pads da tela (timing e sticking avaliados) ou num pad real pelo microfone
+• Avaliação Perfect/Good/OK, combos, 1 a 3 estrelas e escada de velocidade
+• Análise de timing: adiantado/atrasado, desvio por mão e sua nota mais fraca
+
+Motivação
+• Níveis e XP, 17 medalhas e um desafio do dia
+• Sequências de prática e lembretes diários
+
+Funciona no iPhone e no iPad, com tela dividida e atalhos de teclado no iPad. Tudo fica no seu aparelho; o áudio do microfone nunca sai dele.

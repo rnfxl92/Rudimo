@@ -62,6 +62,16 @@ struct ScoreKeeper {
     private var firstNoteTime: Int64?
     private(set) var offsetsMs: [Double] = []
 
+    /// Every judged note in order, for timing analysis.
+    struct TapRecord: Equatable {
+        var hand: Hand
+        var strokeIndex: Int
+        /// Nil for misses.
+        var offsetMs: Double?
+        var points: Double
+    }
+    private(set) var taps: [TapRecord] = []
+
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
     }
@@ -157,6 +167,8 @@ struct ScoreKeeper {
     }
 
     private mutating func record(_ judgment: Judgment) {
+        taps.append(TapRecord(hand: judgment.note.hand, strokeIndex: judgment.note.strokeIndex,
+                              offsetMs: judgment.offsetMs, points: judgment.grade.points))
         counts[judgment.grade, default: 0] += 1
         judged += 1
         points += judgment.grade.points

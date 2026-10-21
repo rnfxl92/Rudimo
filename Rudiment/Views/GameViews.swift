@@ -202,6 +202,7 @@ private struct JudgmentFlash: View {
     let serial: Int
     var large: Bool
     @State private var scale = 1.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -220,6 +221,7 @@ private struct JudgmentFlash: View {
         }
         .scaleEffect(scale)
         .onChange(of: serial) {
+            guard !reduceMotion else { return }
             scale = 1.25
             withAnimation(.spring(duration: 0.25)) { scale = 1 }
         }
@@ -257,6 +259,7 @@ struct StarsView: View {
 
 struct ChallengeResultView: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(UserLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
     let outcome: ChallengeOutcome
     @State private var revealedStars = 0
@@ -295,6 +298,12 @@ struct ChallengeResultView: View {
                     }
                     .padding()
                     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+
+                    if outcome.analysis.histogram.contains(where: { $0.count > 0 }) {
+                        TimingAnalysisView(analysis: outcome.analysis,
+                                           rudiment: outcome.rudimentID.flatMap { library.rudiment(id: $0) },
+                                           showHands: !outcome.microphone)
+                    }
 
                     if outcome.accuracy < ScoreKeeper.ladderPassAccuracy {
                         Text(String(localized: "정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))

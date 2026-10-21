@@ -110,6 +110,10 @@ public struct BarInfo: Sendable, Equatable {
     public var routineStep = -1
     /// Completed cycles within the routine step.
     public var cycleInStep = 0
+    /// Cycles already played on this pattern before this one (random mode switches when it reaches the limit).
+    public var cycleOnPattern = 0
+    /// Random mode: the pattern announced to follow this one when the bar was generated (-1 if none).
+    public var nextPatternIndex = -1
 
     static let empty = BarInfo(startSample: 0, samplesPerTick: 1, ticks: 0, patternIndex: -1, generation: 0,
                                flipped: false, bpm: 0, isCountIn: false, cycle: 0)
@@ -622,6 +626,8 @@ public struct SequencerCore {
             info.isGap = isGapCycle
             info.routineStep = routine.isEmpty ? -1 : routineStep
             info.cycleInStep = cyclesInStep
+            info.cycleOnPattern = cyclesOnPattern
+            info.nextPatternIndex = nextPatternIndex ?? -1
             scheduleCycle(barStart: barStart, samplesPerTick: spt, gap: info.isGap)
             info.ticks = patterns[patternIndex].beats * Timing.ticksPerBeat
         }

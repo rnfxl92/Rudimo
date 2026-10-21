@@ -27,6 +27,9 @@ struct ChallengeOutcome: Equatable {
     var newBestScore = false
     var clearedLadder = false
     var completedDaily = false
+    var analysis = TimingAnalysis()
+    var microphone = false
+    var rudimentID: String?
 }
 
 /// User-owned data: custom rudiments and routines, per-rudiment stats, practice time and progress
@@ -45,6 +48,7 @@ final class UserLibrary {
         var challengesPlayed = 0
         var micChallengesPlayed = 0
         var routinesCompleted = 0
+        var challengeHistory: [String: [ChallengeRecord]] = [:]
 
         init() {}
 
@@ -53,7 +57,7 @@ final class UserLibrary {
 
         private enum CodingKeys: String, CodingKey {
             case customRudiments, stats, dailySeconds, customRoutines, xp, badges, dailyCompleted
-            case challengesPlayed, micChallengesPlayed, routinesCompleted
+            case challengesPlayed, micChallengesPlayed, routinesCompleted, challengeHistory
         }
 
         /// Missing fields (older files) get defaults. Malformed *records* are skipped one by one and
@@ -80,6 +84,7 @@ final class UserLibrary {
             challengesPlayed = try c.decodeIfPresent(Int.self, forKey: .challengesPlayed) ?? 0
             micChallengesPlayed = try c.decodeIfPresent(Int.self, forKey: .micChallengesPlayed) ?? 0
             routinesCompleted = try c.decodeIfPresent(Int.self, forKey: .routinesCompleted) ?? 0
+            challengeHistory = try map(.challengeHistory)
         }
 
         func encode(to encoder: Encoder) throws {
@@ -94,6 +99,7 @@ final class UserLibrary {
             try c.encode(challengesPlayed, forKey: .challengesPlayed)
             try c.encode(micChallengesPlayed, forKey: .micChallengesPlayed)
             try c.encode(routinesCompleted, forKey: .routinesCompleted)
+            try c.encode(challengeHistory, forKey: .challengeHistory)
         }
     }
 
@@ -116,6 +122,9 @@ final class UserLibrary {
     private(set) var challengesPlayed = 0
     private(set) var micChallengesPlayed = 0
     private(set) var routinesCompleted = 0
+    /// Recent challenge results per rudiment (newest last, capped).
+    private(set) var challengeHistory: [String: [ChallengeRecord]] = [:]
+    static let historyLimit = 50
     /// Toasts waiting to be shown, oldest first.
     private(set) var celebrations: [Celebration] = []
 
@@ -136,6 +145,7 @@ final class UserLibrary {
             challengesPlayed = snapshot.challengesPlayed
             micChallengesPlayed = snapshot.micChallengesPlayed
             routinesCompleted = snapshot.routinesCompleted
+            challengeHistory = snapshot.challengeHistory
             // Data from before XP existed: credit past practice and stars once.
             xp = snapshot.xp ?? (Leveling.practiceXP(seconds: dailySeconds.values.reduce(0, +)) + totalStars * 20)
             if snapshot.xp == nil {
@@ -233,6 +243,11 @@ final class UserLibrary {
             outcome.clearedLadder = true
         }
         stats[rudimentID] = entry
+        var history = challengeHistory[rudimentID, default: []]
+        history.append(ChallengeRecord(date: Date(), bpm: outcome.bpm, accuracy: outcome.accuracy, stars: outcome.stars,
+                                       meanMs: outcome.analysis.meanMs, spreadMs: outcome.analysis.spreadMs,
+                                       microphone: microphone))
+        challengeHistory[rudimentID] = Array(history.suffix(Self.historyLimit))
         challengesPlayed += 1
         if microphone { micChallengesPlayed += 1 }
         addXP(Leveling.challengeXP(stars: outcome.stars, accuracy: outcome.accuracy, microphone: microphone))
@@ -360,6 +375,7 @@ final class UserLibrary {
         snapshot.challengesPlayed = challengesPlayed
         snapshot.micChallengesPlayed = micChallengesPlayed
         snapshot.routinesCompleted = routinesCompleted
+        snapshot.challengeHistory = challengeHistory
         if let data = try? JSONEncoder().encode(snapshot) {
             try? data.write(to: fileURL, options: .atomic)
         }

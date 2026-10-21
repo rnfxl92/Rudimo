@@ -1,0 +1,20 @@
+Rudiment is a practice app for drummers. Work through the 40 PAS International Drum Rudiments plus warm-ups and accent studies with a sample-accurate metronome and drum guide.
+
+Practice
+• Three views: sticking, standard notation and a falling-notes highway
+• 20–240 BPM, tap tempo, last and best tempo remembered per rudiment
+• Switch hands, auto switch, hear one hand only
+• Speed builder, random rudiments, gap click
+• Rock, funk, shuffle, hip-hop and marching backing grooves
+• Routines: chain rudiments with set repetitions and tempos
+
+Challenges
+• Play on-screen pads (timing and sticking scored) or a real practice pad via the microphone
+• Perfect/Good/OK judging, combos, 1–3 stars and a speed ladder
+• Timing analysis: early/late spread, per-hand offset and your weakest note
+
+Motivation
+• Levels and XP, 17 badges and a daily challenge
+• Practice streaks and daily reminders
+
+Works on iPhone and iPad, with a split view and keyboard shortcuts on iPad. Everything stays on your device; microphone audio never leaves it.

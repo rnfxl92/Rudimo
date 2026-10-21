@@ -1,0 +1,20 @@
+Rudiment est une app d’entraînement pour batteurs. Travaillez les 40 rudiments internationaux de la PAS ainsi que des échauffements et des exercices d’accents, avec un métronome et un guide de batterie précis à l’échantillon.
+
+Entraînement
+• Trois affichages : doigté, partition et autoroute de notes
+• 20–240 BPM, tap tempo, dernier et meilleur tempo mémorisés par rudiment
+• Inverser les mains, alternance automatique, n’écouter qu’une main
+• Speed builder, rudiments aléatoires, clic à trous
+• Accompagnements rock, funk, shuffle, hip-hop et marching
+• Routines : enchaînez des rudiments avec répétitions et tempos définis
+
+Défis
+• Jouez sur les pads à l’écran (timing et doigté notés) ou sur un vrai pad grâce au micro
+• Évaluation Perfect/Good/OK, combos, 1 à 3 étoiles et échelle de vitesse
+• Analyse du timing : avance/retard, écart par main et votre note la plus faible
+
+Motivation
+• Niveaux et XP, 17 badges et un défi du jour
+• Séries d’entraînement et rappels quotidiens
+
+Fonctionne sur iPhone et iPad, avec vue partagée et raccourcis clavier sur iPad. Tout reste sur votre appareil ; l’audio du micro n’en sort jamais.

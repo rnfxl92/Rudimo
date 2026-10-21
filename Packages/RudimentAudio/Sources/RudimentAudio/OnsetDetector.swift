@@ -37,7 +37,7 @@ struct OnsetDetector {
     private let floorFall: Float
     private let peakWindow: Int64
     private let minAttackGap: Int64
-    private let clusterGap: Int64
+    private var clusterGap: Int64
     /// Initial period in which the background estimate settles and no hits are reported.
     private let warmup: Int64
     private let riseRatio: Float = 2.5
@@ -135,6 +135,13 @@ struct OnsetDetector {
         }
         lastPeak = peak
         return onsets
+    }
+
+    /// Attacks closer than this merge into one hit. Shorter values separate fast notes; it should
+    /// stay below the shortest expected note spacing (callers derive it from tempo and pattern).
+    var clusterGapSeconds: Double {
+        get { Double(clusterGap) / sampleRate }
+        set { clusterGap = Int64(min(0.036, max(0.010, newValue)) * sampleRate) }
     }
 
     mutating func process(_ samples: [Float]) -> [Onset] {

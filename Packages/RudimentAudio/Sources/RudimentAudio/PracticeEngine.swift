@@ -116,7 +116,8 @@ public final class PracticeEngine: @unchecked Sendable {
 
     /// Starts hit detection on the microphone. `handler` is called on the main thread.
     /// The engine must have been created with `microphone` options and be running.
-    public func startMicrophone(sensitivity: Double, handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
+    public func startMicrophone(sensitivity: Double, clusterGap: Double = 0.036,
+                                handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
         guard microphone != nil else { return }
         stopMicrophone()
         if !engine.isRunning { try engine.start() }
@@ -128,6 +129,7 @@ public final class PracticeEngine: @unchecked Sendable {
         }
         let tap = MicrophoneTap(sampleRate: format.sampleRate, sensitivity: sensitivity,
                                 inputLatency: AVAudioSession.sharedInstance().inputLatency, handler: handler)
+        tap.setClusterGap(clusterGap)
         input.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
             tap.process(buffer, at: time)
         }
@@ -261,6 +263,10 @@ private final class MicrophoneTap: @unchecked Sendable {
 
     func setSensitivity(_ value: Double) {
         state.withLockUnchecked { $0.detector.sensitivity = value }
+    }
+
+    func setClusterGap(_ seconds: Double) {
+        state.withLockUnchecked { $0.detector.clusterGapSeconds = seconds }
     }
 
     func process(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {

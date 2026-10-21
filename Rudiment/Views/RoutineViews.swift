@@ -93,13 +93,8 @@ struct RoutineView: View {
                         Text(String(localized: "카운트인")).font(.caption).foregroundStyle(.tint)
                     }
                 }
-                if controller.settings.notationStyle == .highway {
-                    HighwayView(rudiment: rudiment, large: isRegular)
-                } else {
-                    NotationView(rudiment: rudiment, flipped: controller.flipped,
-                                 playheadTick: isThis ? playback.tick : nil,
-                                 blinkBeats: controller.settings.visualBlink, large: isRegular)
-                }
+                NotationStylePicker()
+                RudimentNotation(rudiment: rudiment, playheadTick: isThis ? playback.tick : nil, large: isRegular)
             }
             .padding(isRegular ? 24 : 16)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))

@@ -1,6 +1,38 @@
 import SwiftUI
 import RudimentAudio
 
+/// Shows a rudiment in the notation style chosen in settings.
+struct RudimentNotation: View {
+    @Environment(PracticeController.self) private var controller
+    let rudiment: Rudiment
+    var playheadTick: Double?
+    var large = false
+
+    var body: some View {
+        switch controller.settings.notationStyle {
+        case .highway:
+            HighwayView(rudiment: rudiment, large: large)
+        case .staff:
+            StaffNotationView(rudiment: rudiment, flipped: controller.flipped, playheadTick: playheadTick, large: large)
+        case .sticking:
+            NotationView(rudiment: rudiment, flipped: controller.flipped, playheadTick: playheadTick,
+                         blinkBeats: controller.settings.visualBlink, large: large)
+        }
+    }
+}
+
+struct NotationStylePicker: View {
+    @Environment(PracticeController.self) private var controller
+
+    var body: some View {
+        Picker(String(localized: "표기"), selection: Binding(get: { controller.settings.notationStyle },
+                                                        set: { controller.settings.notationStyle = $0 })) {
+            ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
 extension Hand {
     var color: Color { self == .right ? .blue : .orange }
 }
@@ -87,6 +119,7 @@ struct StrokeGlyph: View {
     let stroke: Stroke
     let size: CGFloat
     var isCurrent = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let graceHand = stroke.hand.flipped
@@ -118,7 +151,7 @@ struct StrokeGlyph: View {
             RoundedRectangle(cornerRadius: size * 0.25)
                 .fill(isCurrent ? stroke.hand.color.opacity(0.22) : .clear)
         }
-        .scaleEffect(isCurrent ? 1.15 : 1)
+        .scaleEffect(isCurrent && !reduceMotion ? 1.15 : 1)
     }
 
     private func graceText(_ text: String, hand: Hand) -> some View {

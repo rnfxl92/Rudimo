@@ -939,3 +939,138 @@ final class LibraryRecoveryTests: XCTestCase {
         XCTAssertEqual(routine.missingSteps { id in RudimentLibrary.all.first { $0.id == id } }, [1])
     }
 }
+
+final class AdaptiveClusterTests: XCTestCase {
+    func testShortClusterGapSeparatesFast32nds() {
+        let rate = 48_000.0
+        // 32nds at 240 BPM are 31 ms apart: the default 36 ms window merges pairs of them;
+        // a window derived from the tempo (0.45 × 31 ms ≈ 14 ms) keeps every hit separate.
+        let spacing = 60.0 / 240 / 8
+        var signal = [Float](repeating: 0, count: Int(2 * rate))
+        var state: UInt32 = 7
+        for n in 0..<16 {
+            let start = Int((0.5 + Double(n) * spacing) * rate)
+            for i in 0..<Int(0.03 * rate) where start + i < signal.count {
+                state = state &* 1_664_525 &+ 1_013_904_223
+                signal[start + i] += Float(Int32(bitPattern: state)) / Float(Int32.max) * 0.5 * Float(exp(-Double(i) / rate / 0.006))
+            }
+        }
+        var fixed = OnsetDetector(sampleRate: rate)
+        var adaptive = OnsetDetector(sampleRate: rate)
+        adaptive.clusterGapSeconds = 0.45 * spacing
+        XCTAssertLessThan(fixed.process(signal).count, 16)
+        XCTAssertEqual(adaptive.process(signal).count, 16)
+    }
+}
+
+final class TimingAnalysisTests: XCTestCase {
+    func testAnalysisSummarisesOffsetsHandsAndWeakStroke() {
+        var taps: [ScoreKeeper.TapRecord] = []
+        for cycle in 0..<6 {
+            _ = cycle
+            taps.append(.init(hand: .right, strokeIndex: 0, offsetMs: 5, points: 1))
+            taps.append(.init(hand: .left, strokeIndex: 1, offsetMs: -20, points: 1))
+            taps.append(.init(hand: .right, strokeIndex: 2, offsetMs: 60, points: 0.4))   // consistently late
+            taps.append(.init(hand: .left, strokeIndex: 3, offsetMs: nil, points: 0))     // missed
+        }
+        let analysis = TimingAnalysis(taps: taps, strokeCount: 4)
+        XCTAssertEqual(analysis.meanMs, (5 - 20 + 60) / 3, accuracy: 1e-9)
+        XCTAssertEqual(analysis.late, 6)
+        XCTAssertEqual(analysis.onTime, 12)
+        XCTAssertEqual(analysis.hands[.left]?.meanMs ?? 0, -20, accuracy: 1e-9)
+        XCTAssertEqual(analysis.hands[.right]?.count, 12)
+        XCTAssertEqual(analysis.weakestStroke, 3)
+        XCTAssertEqual(analysis.histogram.map(\.count).reduce(0, +), 18)
+    }
+
+    func testScoreKeeperRecordsTapsForAnalysis() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([ExpectedNote(time: 1000, hand: .right, accent: false, strokeIndex: 0, cycle: 0),
+                    ExpectedNote(time: 1500, hand: .left, accent: false, strokeIndex: 1, cycle: 0)])
+        _ = keeper.tap(hand: .right, at: 1010)
+        _ = keeper.expire(before: 10_000)
+        XCTAssertEqual(keeper.taps.map(\.strokeIndex), [0, 1])
+        XCTAssertEqual(keeper.taps[0].offsetMs ?? 0, 10, accuracy: 1e-9)
+        XCTAssertNil(keeper.taps[1].offsetMs)
+    }
+}
+
+final class BeatRhythmTests: XCTestCase {
+    func testGridsAndBeams() {
+        let sixteenths = BeatRhythm(offsets: [0, 6, 12, 18])
+        XCTAssertTrue(sixteenths.tuplets.isEmpty)
+        XCTAssertEqual((0..<4).map(sixteenths.beams(at:)), [2, 2, 2, 2])
+
+        let triplets = BeatRhythm(offsets: [0, 8, 16])
+        XCTAssertEqual(triplets.tuplets, [BeatRhythm.TupletGroup(notes: 0..<3, label: "3")])
+        XCTAssertEqual((0..<3).map(triplets.beams(at:)), [1, 1, 1])
+
+        let fiveStroke = BeatRhythm(offsets: [0, 3, 6, 9, 12])   // four 32nds + an eighth
+        XCTAssertEqual((0..<5).map(fiveStroke.beams(at:)), [3, 3, 3, 3, 1])
+
+        // Single Stroke Four: a 16th-note triplet, then a plain eighth.
+        let stroke4 = BeatRhythm(offsets: [0, 4, 8, 12])
+        XCTAssertEqual(stroke4.tuplets, [BeatRhythm.TupletGroup(notes: 0..<3, label: "3")])
+        XCTAssertEqual((0..<4).map(stroke4.beams(at:)), [2, 2, 2, 1])
+        XCTAssertFalse(stroke4.isDotted(at: 3))
+
+        // Single Dragadiddle: 32nd diddle, then a dotted sixteenth (two beams, dotted).
+        let dragadiddle = BeatRhythm(offsets: [0, 3, 6, 12, 18])
+        XCTAssertEqual(dragadiddle.beams(at: 1), 3)
+        XCTAssertEqual(dragadiddle.durations[1], 3)
+        let dotted16 = BeatRhythm(offsets: [0, 9, 12])
+        XCTAssertEqual(dotted16.beams(at: 0), 2)
+        XCTAssertTrue(dotted16.isDotted(at: 0))
+
+        // Sextuplets read as two 16th-note triplets.
+        let sextuplets = BeatRhythm(offsets: [0, 4, 8, 12, 16, 20])
+        XCTAssertEqual(sextuplets.tuplets.map(\.label), ["3", "3"])
+
+        // Leading rests have their exact value.
+        XCTAssertEqual(BeatRhythm(offsets: [6, 12]).leadingRest, 6)
+        XCTAssertEqual(BeatRhythm.beams(forWritten: 6), 2)
+
+        let quarter = BeatRhythm(offsets: [0])
+        XCTAssertTrue(quarter.tuplets.isEmpty)
+        XCTAssertEqual(quarter.beams(at: 0), 0)
+    }
+}
+
+@MainActor
+final class ReminderAndHistoryTests: XCTestCase {
+    private func library() -> (UserLibrary, URL) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-rem-\(UUID().uuidString).json")
+        return (UserLibrary(fileURL: url), url)
+    }
+
+    func testRemindersSkipTodayAfterPractice() throws {
+        let (lib, url) = library()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var settings = PracticeSettings()
+        settings.reminderEnabled = true
+        settings.reminderHour = 23
+        settings.reminderMinute = 59
+        let morning = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: Date())!
+        XCTAssertEqual(PracticeReminder.plannedRequests(settings: settings, library: lib, now: morning).count,
+                       PracticeReminder.daysAhead)
+        lib.record(rudimentID: RudimentLibrary.all[0].id, seconds: 120, bpm: 80)
+        let planned = PracticeReminder.plannedRequests(settings: settings, library: lib, now: morning)
+        XCTAssertEqual(planned.count, PracticeReminder.daysAhead - 1)
+        XCTAssertFalse(planned.contains { $0.identifier.hasSuffix(UserLibrary.dayKey(Date())) })
+        settings.reminderEnabled = false
+        XCTAssertTrue(PracticeReminder.plannedRequests(settings: settings, library: lib, now: morning).isEmpty)
+    }
+
+    func testChallengeHistoryIsStoredAndCapped() throws {
+        let (lib, url) = library()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let id = RudimentLibrary.all[0].id
+        for i in 0..<(UserLibrary.historyLimit + 5) {
+            var outcome = ChallengeOutcome(bpm: 80 + i, accuracy: 0.8, stars: 1, score: 100, maxCombo: 5, counts: [:])
+            lib.recordChallenge(rudimentID: id, outcome: &outcome)
+        }
+        XCTAssertEqual(lib.challengeHistory[id]?.count, UserLibrary.historyLimit)
+        XCTAssertEqual(lib.challengeHistory[id]?.last?.bpm, 80 + UserLibrary.historyLimit + 4)
+        XCTAssertEqual(UserLibrary(fileURL: url).challengeHistory[id]?.count, UserLibrary.historyLimit)
+    }
+}

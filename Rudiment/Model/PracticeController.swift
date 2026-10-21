@@ -54,6 +54,10 @@ final class PracticeController {
             }
             pushSettings()
             updateIdleTimer()
+            if settings.reminderEnabled != oldValue.reminderEnabled || settings.reminderHour != oldValue.reminderHour
+                || settings.reminderMinute != oldValue.reminderMinute {
+                PracticeReminder.reschedule(settings: settings, library: library)
+            }
         }
     }
 
@@ -229,6 +233,13 @@ final class PracticeController {
         let gap = settings.gapClick
         let gapPeriod = gap.enabled && gameMode != .calibration ? max(1, gap.playCycles) + max(1, gap.muteCycles) : 0
         let lastChallengeCycle = gameMode == .challenge ? selectedRudiment.map(challengeCycles(for:)) : nil
+        // Random mode: the next pick is known (published by the engine); the one after it isn't.
+        let randomEvery = settings.random.enabled && gameMode == nil && routine == nil ? max(1, settings.random.everyCycles) : 0
+        var onPattern = bar.isCountIn ? 0 : bar.cycleOnPattern
+        // Use the successor announced with this very bar: the engine may already have generated later bars.
+        let pool = poolsByGeneration[bar.generation] ?? []
+        var nextRandom = pool.indices.contains(bar.nextPatternIndex) ? library.rudiment(id: pool[bar.nextPatternIndex]) : nil
+        var randomSwitches = 0
 
         var result: [CyclePreview] = []
         while result.count < count, let current = rudiment {
@@ -237,6 +248,17 @@ final class PracticeController {
             result.append(CyclePreview(rudiment: current, flipped: flipped, isGap: isGap))
             cycle += 1
             if autoFlip > 0, cycle % autoFlip == 0 { flipped.toggle() }
+            if randomEvery > 0 {
+                onPattern += 1
+                if onPattern >= randomEvery {
+                    onPattern = 0
+                    randomSwitches += 1
+                    // Beyond the announced next rudiment the sequence is unknown: stop the preview there.
+                    guard randomSwitches == 1, let next = nextRandom else { break }
+                    rudiment = next
+                    nextRandom = nil
+                }
+            }
             if let routine {
                 inStep += 1
                 if inStep >= max(1, routine.steps[step].cycles) {
@@ -336,7 +358,8 @@ final class PracticeController {
         play()
         guard isPlaying, input == .microphone else { return }
         do {
-            try engine.startMicrophone(sensitivity: settings.micSensitivity) { [weak self] events in
+            try engine.startMicrophone(sensitivity: settings.micSensitivity,
+                                       clusterGap: microphoneClusterGap()) { [weak self] events in
                 self?.handleMicrophone(events)
             }
         } catch {
@@ -350,6 +373,17 @@ final class PracticeController {
         padHits[hand, default: 0] += 1
         guard hud.input == .touch else { return }
         judgeHit(hand: hand, hostSeconds: timestamp - settings.inputOffsetMs / 1000)
+    }
+
+    /// Merge window for microphone hits: just under half the shortest note spacing of the pattern
+    /// at this tempo, so grace notes still merge but fast doubles and 32nds stay separate.
+    func microphoneClusterGap() -> Double {
+        guard let rudiment = selectedRudiment, rudiment.strokes.count > 1 else { return 0.036 }
+        let ticks = rudiment.strokes.map(\.tick)
+        var shortest = rudiment.totalTicks - ticks.last! + ticks.first!   // wrap-around gap
+        for (a, b) in zip(ticks, ticks.dropFirst()) { shortest = min(shortest, b - a) }
+        let secondsPerTick = 60 / (Double(bpm) * Double(Timing.ticksPerBeat))
+        return 0.45 * Double(max(1, shortest)) * secondsPerTick
     }
 
     private func handleMicrophone(_ events: MicrophoneEvents) {
@@ -396,6 +430,10 @@ final class PracticeController {
         case .challenge:
             var outcome = ChallengeOutcome(bpm: heardBPM, accuracy: keeper.accuracy, stars: keeper.stars,
                                            score: keeper.score, maxCombo: keeper.maxCombo, counts: keeper.counts)
+            outcome.analysis = TimingAnalysis(taps: keeper.taps,
+                                              strokeCount: rudimentID.flatMap { library.rudiment(id: $0) }?.strokes.count ?? 0)
+            outcome.microphone = input == .microphone
+            outcome.rudimentID = rudimentID
             if let rudimentID {
                 library.recordChallenge(rudimentID: rudimentID, outcome: &outcome, microphone: input == .microphone)
             }
@@ -481,6 +519,8 @@ final class PracticeController {
         playback = PlaybackSnapshot()
         showPostureReminder = false
         updateIdleTimer()
+        // Today's practice may now skip today's reminder; the streak text changes too.
+        PracticeReminder.reschedule(settings: settings, library: library)
     }
 
     // MARK: Tempo

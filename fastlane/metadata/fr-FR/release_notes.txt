@@ -1,0 +1,1 @@
+Première version : 40 rudiments PAS, défis façon jeu de rythme, évaluation au micro, routines, badges et défi du jour.
