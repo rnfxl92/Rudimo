@@ -179,6 +179,26 @@ final class SequencerTests: XCTestCase {
         XCTAssertGreaterThan(seen.count, 3)
     }
 
+    func testSnapshotCycleAndNextPatternDescribeTheAudibleBar() {
+        // Short cycles at a fast tempo: generation runs a few bars ahead of what is heard.
+        let shortest = RudimentLibrary.all.min { $0.totalTicks < $1.totalTicks }!
+        var core = makeCore(shortest, bpm: 240) {
+            $0.patterns = RudimentLibrary.all.prefix(10).map(SequencerPattern.init)
+            $0.randomEvery = 1
+        }
+        core.start(seed: 7)
+        var checked = 0
+        for _ in 0..<200 {
+            _ = render(&core, seconds: 0.02)
+            let snap = core.snapshot()
+            guard let bar = snap.bar, !bar.isCountIn else { continue }
+            XCTAssertEqual(snap.cycle, bar.cycle)
+            XCTAssertEqual(snap.nextPatternIndex, bar.nextPatternIndex >= 0 ? bar.nextPatternIndex : nil)
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 50)
+    }
+
     func testRightHandOnlyMutesLeftStrokes() throws {
         let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 1 })
         var both = makeCore(rudiment, bpm: 60) { $0.mix.metronomeOn = false }
@@ -411,6 +431,20 @@ final class ReviewRegressionTests: XCTestCase {
         XCTAssertEqual(settings.accel.targetBPM, AccelSettings().targetBPM)
         XCTAssertEqual(settings.random.categories, [.rolls])
         XCTAssertEqual(settings.random.everyCycles, RandomSettings().everyCycles)
+    }
+
+    func testSettingsWithUndecodableCategoryElementFinish() {
+        // A category element that is neither a known case nor a string used to stall the unkeyed
+        // container forever. Decode off the main thread so a regression fails instead of hanging.
+        let json = #"{"random":{"categories":[1,"rolls",null,{"x":1}]}}"#
+        let done = expectation(description: "decoded")
+        var categories: Set<RudimentCategory>?
+        DispatchQueue.global().async {
+            categories = (try? JSONDecoder().decode(PracticeSettings.self, from: Data(json.utf8)))?.random.categories
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(categories, [.rolls])
     }
 }
 

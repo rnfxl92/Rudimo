@@ -255,6 +255,11 @@ struct PublishedState: Sendable {
             snap.patternIndex = patternIndex
         }
         snap.nextPatternIndex = nextPatternIndex >= 0 ? nextPatternIndex : nil
+        // Generation runs ahead of playback; report the cycle and successor of the bar being heard.
+        if let bar = snap.bar, !bar.isCountIn {
+            snap.cycle = bar.cycle
+            snap.nextPatternIndex = bar.nextPatternIndex >= 0 ? bar.nextPatternIndex : nil
+        }
         return snap
     }
 }
