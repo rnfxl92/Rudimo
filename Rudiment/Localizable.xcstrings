@@ -24034,6 +24034,71 @@
           }
         }
       }
+    },
+    "오디오 장치가 바뀌어서 재생을 멈췄어요. 다시 재생해 주세요.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오디오 장치가 바뀌어서 재생을 멈췄어요. 다시 재생해 주세요."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The audio device changed, so playback was stopped. Please play again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オーディオデバイスが変わったため、再生を停止しました。もう一度再生してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频设备发生变化,播放已停止。请重新播放。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音訊裝置發生變化,播放已停止。請重新播放。"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El dispositivo de audio cambió y la reproducción se detuvo. Vuelve a reproducir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le périphérique audio a changé, la lecture a été arrêtée. Relancez la lecture."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Audiogerät hat sich geändert, deshalb wurde die Wiedergabe gestoppt. Bitte erneut abspielen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O dispositivo de áudio mudou e a reprodução foi interrompida. Toque de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудиоустройство изменилось, воспроизведение остановлено. Запустите его снова."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

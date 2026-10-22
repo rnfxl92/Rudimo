@@ -507,6 +507,35 @@ final class RealtimeBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.publishedState().bpm, 90)
     }
 
+    func testSettingsSentWhileNotRenderingCoalesce() throws {
+        // A stopped engine is paused, so nothing drains the mailbox while the user edits settings.
+        let bridge = makeBridge()
+        let patterns = RudimentLibrary.all.map { [SequencerPattern($0)] }
+        for i in 0..<300 {
+            bridge.send(.setBPM(Double(60 + i % 100)))
+            bridge.send(.setPatterns(patterns[i % patterns.count], index: 0, generation: i, refreshRandom: i == 5))
+        }
+        bridge.send(.setBPM(123))
+        XCTAssertLessThanOrEqual(bridge.pendingCommandCountForTesting, 2)
+        bridge.send(.start(seed: 1))
+        bridge.send(.setBPM(150))   // Not merged across start: start must see the 123 it was queued after.
+        XCTAssertEqual(bridge.pendingCommandCountForTesting, 4)
+        render(bridge, buffers: 1)
+        XCTAssertEqual(bridge.publishedState().bpm, 150)
+        XCTAssertEqual(bridge.publishedState().generation, 299)
+    }
+
+    func testCoalescingKeepsPatternsAfterTheConfigTheyDependOn() throws {
+        // refreshRandom reads randomEvery from the config, so patterns must not jump ahead of it.
+        let bridge = makeBridge()
+        let pool = RudimentLibrary.all.prefix(4).map(SequencerPattern.init)
+        bridge.send(.setPatterns(Array(pool), index: 0, generation: 1, refreshRandom: true))
+        bridge.send(.setConfig(SequencerConfig(randomEvery: 1)))
+        bridge.send(.setPatterns(Array(pool), index: 0, generation: 2, refreshRandom: true))
+        render(bridge, buffers: 1)
+        XCTAssertGreaterThanOrEqual(bridge.publishedState().nextPatternIndex, 0)
+    }
+
     func testSteadyStateRenderingDoesNotGrowTheHeap() throws {
         let bridge = makeBridge()
         let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 40 }) // drags: many events

@@ -148,6 +148,11 @@ final class RealtimeBridge: @unchecked Sendable {
         mailbox.withLockUnchecked { _ in body() }
     }
 
+    /// Commands waiting for the next render (tests only).
+    var pendingCommandCountForTesting: Int {
+        mailbox.withLockUnchecked { $0.commands.count }
+    }
+
     /// Calls `render` `count` times from inside this (optimized) module, the way the audio
     /// callback does, so allocation tests measure the real render path (tests only).
     func renderRepeatedlyForTesting(count: Int, frames: Int, left: UnsafeMutablePointer<Float>,
@@ -162,12 +167,47 @@ final class RealtimeBridge: @unchecked Sendable {
 
     func send(_ command: EngineCommand) {
         var garbage: [EngineGarbage] = []
+        var replaced: EngineCommand?
         mailbox.withLockUnchecked { box in
-            box.commands.append(command)
+            // While the engine is paused nothing drains the mailbox; replace a queued command of the
+            // same kind so slider drags and repeated selections don't pile up for the next render.
+            if let slot = Self.coalescibleIndex(of: command, in: box.commands) {
+                var merged = command
+                // A random-preview refresh requested by the replaced command must still happen.
+                if case .setPatterns(let patterns, let index, let generation, let refresh) = command,
+                   case .setPatterns(_, _, _, let earlierRefresh) = box.commands[slot] {
+                    merged = .setPatterns(patterns, index: index, generation: generation,
+                                          refreshRandom: refresh || earlierRefresh)
+                }
+                replaced = box.commands[slot]   // Released after the lock, like garbage.
+                box.commands[slot] = merged
+            } else {
+                box.commands.append(command)
+            }
             swap(&garbage, &box.garbage)
         }
         restoreCapacity()
-        _ = garbage  // Released here, on the calling (main) thread.
+        _ = (garbage, replaced)  // Released here, on the calling (main) thread.
+    }
+
+    /// Index of a queued command that `command` can overwrite: the same setting, with no start or
+    /// stop after it (those must see the values queued before them). Patterns never move across a
+    /// config change either, because a random-preview refresh reads `randomEvery` from the config.
+    private static func coalescibleIndex(of command: EngineCommand, in commands: [EngineCommand]) -> Int? {
+        for index in commands.indices.reversed() {
+            switch (commands[index], command) {
+            case (.start, _), (.stop, _), (.setConfig, .setPatterns), (.setPatterns, .setConfig):
+                return nil
+            case (.setPatterns, .setPatterns), (.setMix, .setMix), (.setConfig, .setConfig), (.setBPM, .setBPM),
+                 (.setFlipped, .setFlipped), (.setOutputLatency, .setOutputLatency), (.setRoutine, .setRoutine):
+                return index
+            case (.setSample(let queued, _), .setSample(let new, _)) where queued == new:
+                return index
+            default:
+                continue
+            }
+        }
+        return nil
     }
 
     func publishedState() -> PublishedState {

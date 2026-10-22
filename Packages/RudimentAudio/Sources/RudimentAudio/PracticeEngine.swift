@@ -27,6 +27,8 @@ public final class PracticeEngine: @unchecked Sendable {
     private var metronomeSound: MetronomeSound
     private var observers: [NSObjectProtocol] = []
     private var runCounter = 0
+    /// True between `start()` and `stop()`: the sequencer is meant to be audible.
+    private var transportRunning = false
     private var microphoneTap: MicrophoneTap?
     public let sampleRate: Double
     /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
@@ -38,6 +40,12 @@ public final class PracticeEngine: @unchecked Sendable {
     public var onMediaServicesReset: (() -> Void)?
     /// Called on the main thread when the output route changes (e.g. headphones connected).
     public var onRouteChange: (() -> Void)?
+    /// Called on the main thread when the audio engine stopped during playback and could not be
+    /// restarted (e.g. after a device change). Playback has been stopped.
+    public var onEngineStopped: (() -> Void)?
+
+    /// False when the I/O unit is not rendering, even though the sequencer may have been started.
+    public var isEngineRunning: Bool { engine.isRunning }
 
     public init(metronomeSound: MetronomeSound, microphone: MicrophoneOptions? = nil) {
         self.microphone = microphone
@@ -104,6 +112,10 @@ public final class PracticeEngine: @unchecked Sendable {
             self?.refreshOutputLatency()
             self?.onRouteChange?()
         })
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                            queue: .main) { [weak self] _ in
+            self?.handleConfigurationChange()
+        })
     }
 
     deinit {
@@ -159,12 +171,18 @@ public final class PracticeEngine: @unchecked Sendable {
         }
         refreshOutputLatency()
         bridge.send(.start(seed: seed))
+        transportRunning = true
         runCounter += 1
         return runCounter
     }
 
+    /// Stops the sequencer and pauses the I/O unit, so a stopped app neither burns battery nor keeps
+    /// the background audio mode alive with silence.
     public func stop() {
         bridge.send(.stop)
+        transportRunning = false
+        engine.pause()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // MARK: Configuration
@@ -229,11 +247,22 @@ public final class PracticeEngine: @unchecked Sendable {
             stop()
             onInterruption?()
         case .ended:
-            try? AVAudioSession.sharedInstance().setActive(true)
-            if !engine.isRunning { try? engine.start() }
+            // Playback was stopped when the interruption began; the user restarts it explicitly.
+            break
         @unknown default:
             break
         }
+    }
+
+    /// AVAudioEngine stops itself when the hardware format changes (e.g. AirPods with another sample
+    /// rate). Restart it so playback continues; the source node keeps its format and the mixer converts.
+    private func handleConfigurationChange() {
+        refreshOutputLatency()
+        guard transportRunning else { return }
+        // A microphone tap was installed for the old input format, so a game can't simply continue.
+        if microphone == nil, (try? engine.start()) != nil { return }
+        stop()
+        onEngineStopped?()
     }
 }
 

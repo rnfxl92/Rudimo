@@ -123,6 +123,8 @@ final class PracticeController {
 
     @ObservationIgnored private var engine: PracticeEngine?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// When the I/O unit was first seen not rendering during playback (render watchdog).
+    @ObservationIgnored private var engineStalledSince: Date?
     @ObservationIgnored private var segmentStart: Date?
     @ObservationIgnored private var segmentRudimentID: String?
     @ObservationIgnored private var segmentBPM = 0
@@ -486,6 +488,7 @@ final class PracticeController {
             return
         }
         isPlaying = true
+        engineStalledSince = nil
         sessionSeconds = 0
         sessionBase = 0
         lastPostureReminder = Date()
@@ -562,6 +565,14 @@ final class PracticeController {
         audioError = String(localized: "오디오 연결이 바뀌어서 마이크 챌린지를 멈췄어요. 다시 시작해 주세요.")
     }
 
+    /// The engine stopped rendering while the screen still says "playing": stop instead of
+    /// accumulating silent practice time or leaving a challenge that never finishes.
+    private func stopSilentPlayback() {
+        guard isPlaying else { return }
+        stop()
+        audioError = String(localized: "오디오 장치가 바뀌어서 재생을 멈췄어요. 다시 재생해 주세요.")
+    }
+
     private func discardEngine() {
         engine = nil
         lastSentMix = nil
@@ -594,6 +605,9 @@ final class PracticeController {
         }
         engine.onRouteChange = { [weak self] in
             MainActor.assumeIsolated { self?.handleRouteChange() }
+        }
+        engine.onEngineStopped = { [weak self] in
+            MainActor.assumeIsolated { self?.stopSilentPlayback() }
         }
         self.engine = engine
         return engine
@@ -700,6 +714,18 @@ final class PracticeController {
 
     private func poll() {
         guard let engine else { return }
+        // A configuration change normally restarts the engine within a few milliseconds; only a
+        // lasting stall means rendering is gone for good.
+        if engine.isEngineRunning {
+            engineStalledSince = nil
+        } else if let since = engineStalledSince {
+            if Date().timeIntervalSince(since) > 1 {
+                stopSilentPlayback()
+                return
+            }
+        } else {
+            engineStalledSince = Date()
+        }
         var snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
         // Until the audio thread has picked up this run's start, its state still describes the last run.
         guard snap.run == currentRun else { return }
