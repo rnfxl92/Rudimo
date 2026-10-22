@@ -610,8 +610,10 @@ final class RealtimeBridgeTests: XCTestCase {
         render(bridge, buffers: 2_000, host: 20)   // ~21 s of dense audio
         var after = malloc_statistics_t()
         malloc_zone_statistics(nil, &after)
-        XCTAssertLessThanOrEqual(after.blocks_in_use, before.blocks_in_use)
-        XCTAssertLessThanOrEqual(after.size_in_use, before.size_in_use)
+        // The statistics are process-wide, so other threads (XCTest, background file writes) add a
+        // few blocks (3–7 observed). This run renders ~40 bars, so even one leak per bar fails.
+        XCTAssertLessThan(Int(after.blocks_in_use) - Int(before.blocks_in_use), 20)
+        XCTAssertLessThan(Int(after.size_in_use) - Int(before.size_in_use), 8 * 1024)
     }
 
     func testRenderNeverWaitsForTheMainThread() throws {
@@ -1008,6 +1010,52 @@ final class ProgressTests: XCTestCase {
 final class UserLibraryProgressTests: XCTestCase {
     private func tempURL() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-test-\(UUID().uuidString).json")
+    }
+
+    func testPracticeAcrossMidnightIsSplitBetweenTheDays() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        let midnight = Calendar.current.startOfDay(for: Date())
+        library.record(rudimentID: rudiment.id, seconds: 600, bpm: 80, endingAt: midnight.addingTimeInterval(240))
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: midnight))
+        XCTAssertEqual(library.dailySeconds[UserLibrary.dayKey(yesterday)] ?? 0, 360, accuracy: 1e-6)
+        XCTAssertEqual(library.dailySeconds[UserLibrary.dayKey(midnight)] ?? 0, 240, accuracy: 1e-6)
+    }
+
+    func testDaySplitHandlesADayThatStartsAtOneAM() throws {
+        // Chile: clocks jump from 00:00 to 01:00 on 2026-09-06, so that day starts at 01:00.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 0)))
+        let end = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 3)))
+        let split = UserLibrary.splitByDay(seconds: end.timeIntervalSince(start), endingAt: end, calendar: calendar)
+        let parts = Dictionary(uniqueKeysWithValues: split.map { ($0.day, $0.seconds) })
+        XCTAssertEqual(parts["2026-09-05"] ?? 0, 24 * 3600, accuracy: 1e-6)
+        XCTAssertEqual(parts["2026-09-06"] ?? 0, 2 * 3600, accuracy: 1e-6)
+        XCTAssertNil(parts["2026-09-04"])
+    }
+
+    func testBestBPMUsesHowLongTheTempoWasHeld() throws {
+        // A checkpoint can cut a steady tempo into short pieces; the hold time decides, not the piece.
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        library.record(rudimentID: rudiment.id, seconds: 1.1, bpm: 150, tempoHeldSeconds: 62)
+        XCTAssertEqual(library.stats(for: rudiment.id).bestBPM, 150)
+    }
+
+    func testMomentaryTempoDoesNotSetTheBestBPM() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        library.record(rudimentID: rudiment.id, seconds: 60, bpm: 90)
+        library.record(rudimentID: rudiment.id, seconds: 0.4, bpm: 200)   // passing through while dragging
+        XCTAssertEqual(library.stats(for: rudiment.id).bestBPM, 90)
+        XCTAssertEqual(library.stats(for: rudiment.id).practiceSeconds, 60.4, accuracy: 1e-9)
     }
 
     func testPracticeAndChallengesEarnXPBadgesAndDaily() throws {

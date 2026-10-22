@@ -81,7 +81,7 @@ final class PracticeController {
         didSet {
             let clamped = min(Int(SequencerCore.maxBPM), max(Int(SequencerCore.minBPM), bpm))
             if clamped != bpm { bpm = clamped; return }
-            guard bpm != oldValue, !applyingSnapshot else { return }
+            guard bpm != oldValue, !applyingSnapshot, gameMode != .calibration else { return }
             engine?.setBPM(Double(bpm))
         }
     }
@@ -111,6 +111,10 @@ final class PracticeController {
 
     static let challengeBeats = 32
     static let calibrationClicks = 16
+    /// Calibration clicks at a fixed, moderate tempo: at fast tempos the ±300 ms window would reach
+    /// the neighboring click and could flip the measured offset.
+    static let calibrationBPM = 90
+    static let checkpointSeconds = 60.0
     static let ladderStep = 5
     static let microphoneJudgeDelay = 0.3
 
@@ -128,6 +132,10 @@ final class PracticeController {
     @ObservationIgnored private var segmentStart: Date?
     @ObservationIgnored private var segmentRudimentID: String?
     @ObservationIgnored private var segmentBPM = 0
+    /// Rudiment the engine was told to start on in random mode (the snapshot doesn't know it yet).
+    @ObservationIgnored private var randomStartID: String?
+    /// When the current segment's tempo started; checkpoints split segments but not the tempo hold.
+    @ObservationIgnored private var segmentTempoSince: Date?
     @ObservationIgnored private var lastPostureReminder: Date?
     @ObservationIgnored private var tapTimes: [Date] = []
     @ObservationIgnored private var applyingSnapshot = false
@@ -361,7 +369,12 @@ final class PracticeController {
         hud.input = input
         gameMode = mode
         play()
-        guard isPlaying, input == .microphone else { return }
+        guard isPlaying else {
+            // Nothing could start: don't leave a game waiting for notes that never come.
+            stop()
+            return
+        }
+        guard input == .microphone else { return }
         do {
             try engine.startMicrophone(sensitivity: settings.micSensitivity,
                                        clusterGap: microphoneClusterGap()) { [weak self] events in
@@ -383,6 +396,8 @@ final class PracticeController {
     /// Merge window for microphone hits: just under half the shortest note spacing of the pattern
     /// at this tempo, so grace notes still merge but fast doubles and 32nds stay separate.
     func microphoneClusterGap() -> Double {
+        // Calibration plays quarter-note clicks, not the selected rudiment.
+        guard gameMode != .calibration else { return 0.45 * 60 / Double(Self.calibrationBPM) }
         guard let rudiment = selectedRudiment, rudiment.strokes.count > 1 else { return 0.036 }
         let ticks = rudiment.strokes.map(\.tick)
         var shortest = rudiment.totalTicks - ticks.last! + ticks.first!   // wrap-around gap
@@ -461,7 +476,9 @@ final class PracticeController {
     }
 
     func play() {
-        guard !isPlaying, selectedRudiment != nil || settings.random.enabled || activeRoutine != nil else { return }
+        guard !isPlaying,
+              selectedRudiment != nil || settings.random.enabled || activeRoutine != nil || gameMode == .calibration
+        else { return }
         let engine = makeEngineIfNeeded(microphone: gameMicrophone)
         if settings.accel.enabled && gameMode == nil && activeRoutine == nil { bpm = settings.accel.startBPM }
         if let routine = activeRoutine {
@@ -474,7 +491,7 @@ final class PracticeController {
         }
         pushPatterns()
         pushSettings()
-        engine.setBPM(Double(bpm))
+        engine.setBPM(Double(gameMode == .calibration ? Self.calibrationBPM : bpm))
         engine.setFlipped(flipped)
         _ = engine.drainExpected()  // Discard anything left over from a previous run.
         do {
@@ -518,6 +535,8 @@ final class PracticeController {
         }
         guard isPlaying else { return }
         endSegment()
+        // Playback may have been what kept a backgrounded app running; finish the save first.
+        library.waitForPendingWrites()
         engine?.stop()
         isPlaying = false
         pollTask?.cancel()
@@ -620,6 +639,7 @@ final class PracticeController {
         guard let engine else { return }
         let pool: [Rudiment]
         var index = 0
+        randomStartID = nil
         if gameMode == .calibration {
             let quarter = Rudiment(id: "calibration", number: nil, name: "Calibration", category: .warmups,
                                    beats: 1, strokes: [Stroke(tick: 0, hand: .right)])
@@ -643,6 +663,7 @@ final class PracticeController {
             } else if !pool.isEmpty {
                 index = Int.random(in: 0..<pool.count)
             }
+            randomStartID = pool.indices.contains(index) ? pool[index].id : nil
         } else {
             pool = selectedRudiment.map { [$0] } ?? []
         }
@@ -775,6 +796,7 @@ final class PracticeController {
         }
         if let segmentStart {
             sessionSeconds = sessionBase + Date().timeIntervalSince(segmentStart)
+            if Date().timeIntervalSince(segmentStart) >= Self.checkpointSeconds { checkpoint() }
         }
         if settings.postureReminderMinutes > 0, !showPostureReminder, let last = lastPostureReminder,
            Date().timeIntervalSince(last) >= Double(settings.postureReminderMinutes * 60) {
@@ -799,18 +821,31 @@ final class PracticeController {
 
     @ObservationIgnored private var sessionBase: Double = 0
 
-    private func beginSegment(rudimentID: String? = nil, bpm: Int? = nil) {
+    private func beginSegment(rudimentID: String? = nil, bpm: Int? = nil, continuing: Bool = false) {
         segmentStart = Date()
-        if let rudimentID {
+        if !continuing { segmentTempoSince = segmentStart }
+        if gameMode == .calibration {
+            segmentRudimentID = nil   // Tapping along to clicks isn't practice on a rudiment.
+        } else if let rudimentID {
             segmentRudimentID = rudimentID
         } else if let routine = activeRoutine {
             // Credit the rudiment being played, not the routine's selection key.
             let step = playback.bar.map { max(0, $0.routineStep) } ?? 0
             segmentRudimentID = routine.steps.indices.contains(step) ? routine.steps[step].rudimentID : nil
         } else {
-            segmentRudimentID = (settings.random.enabled ? playback.rudimentID : selectedID) ?? selectedID
+            let random = settings.random.enabled && gameMode == nil
+            segmentRudimentID = (random ? playback.rudimentID ?? randomStartID : selectedID) ?? selectedID
         }
         segmentBPM = bpm ?? self.bpm
+    }
+
+    /// Saves the running segment so a crash or a kill in the background loses at most a minute.
+    func checkpoint() {
+        guard isPlaying, segmentStart != nil else { return }
+        let id = segmentRudimentID
+        let segmentTempo = segmentBPM
+        endSegment()
+        beginSegment(rudimentID: id, bpm: segmentTempo, continuing: true)
     }
 
     private func endSegment() {
@@ -818,7 +853,8 @@ final class PracticeController {
         let seconds = Date().timeIntervalSince(start)
         sessionBase += seconds
         if let id = segmentRudimentID {
-            library.record(rudimentID: id, seconds: seconds, bpm: segmentBPM)
+            library.record(rudimentID: id, seconds: seconds, bpm: segmentBPM,
+                           tempoHeldSeconds: Date().timeIntervalSince(segmentTempoSince ?? start))
         }
         segmentStart = nil
     }

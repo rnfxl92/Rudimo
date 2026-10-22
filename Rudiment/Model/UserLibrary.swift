@@ -129,10 +129,13 @@ final class UserLibrary {
     private(set) var celebrations: [Celebration] = []
 
     @ObservationIgnored private let fileURL: URL?
+    /// Writes run here, off the main thread and in order; reads go through it too, so a library
+    /// never loads a file that an earlier instance is still writing.
+    private static let ioQueue = DispatchQueue(label: "Rudiment.UserLibrary.io", qos: .utility)
 
     init(fileURL: URL? = UserLibrary.defaultURL) {
         self.fileURL = fileURL
-        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
+        guard let fileURL, let data = Self.ioQueue.sync(execute: { try? Data(contentsOf: fileURL) }) else { return }
         do {
             let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
             if snapshot.droppedRecords > 0 { Self.backUp(fileURL) }
@@ -206,17 +209,27 @@ final class UserLibrary {
         save()
     }
 
-    func record(rudimentID: String, seconds: Double, bpm: Int) {
+    /// A tempo held for less than this (e.g. passing through while dragging) is not a best BPM.
+    static let bestBPMMinimumSeconds = 2.0
+
+    /// Adds practice time that ended at `end`. Time before midnight is credited to the previous day.
+    /// `tempoHeldSeconds` is how long `bpm` had been played (it may be longer than this piece).
+    func record(rudimentID: String, seconds: Double, bpm: Int, tempoHeldSeconds: Double? = nil,
+                endingAt end: Date = Date()) {
         guard seconds > 0 else { return }
         if stats[rudimentID] != nil || rudiment(id: rudimentID) != nil {
             var entry = stats[rudimentID, default: RudimentStats()]
             entry.practiceSeconds += seconds
             entry.lastBPM = bpm
-            entry.bestBPM = max(entry.bestBPM ?? 0, bpm)
-            entry.lastPracticed = Date()
+            if (tempoHeldSeconds ?? seconds) >= Self.bestBPMMinimumSeconds {
+                entry.bestBPM = max(entry.bestBPM ?? 0, bpm)
+            }
+            entry.lastPracticed = end
             stats[rudimentID] = entry
         }
-        dailySeconds[Self.dayKey(Date()), default: 0] += seconds
+        for (day, part) in Self.splitByDay(seconds: seconds, endingAt: end) {
+            dailySeconds[day, default: 0] += part
+        }
         // Fractional XP is carried as practice time; award whole points per completed 10 s.
         let before = Leveling.practiceXP(seconds: totalSeconds - seconds)
         addXP(Leveling.practiceXP(seconds: totalSeconds) - before)
@@ -362,6 +375,11 @@ final class UserLibrary {
         save()
     }
 
+    /// Blocks until every save so far is on disk (call before the app may be suspended).
+    func waitForPendingWrites() {
+        Self.ioQueue.sync {}
+    }
+
     private func save() {
         guard let fileURL else { return }
         var snapshot = Snapshot()
@@ -376,13 +394,32 @@ final class UserLibrary {
         snapshot.micChallengesPlayed = micChallengesPlayed
         snapshot.routinesCompleted = routinesCompleted
         snapshot.challengeHistory = challengeHistory
-        if let data = try? JSONEncoder().encode(snapshot) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        Self.ioQueue.async {
             try? data.write(to: fileURL, options: .atomic)
         }
     }
 
-    static func dayKey(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    /// Splits `seconds` ending at `end` into per-day amounts, walking back from midnight to midnight.
+    static func splitByDay(seconds: Double, endingAt end: Date,
+                           calendar: Calendar = .current) -> [(day: String, seconds: Double)] {
+        var result: [(day: String, seconds: Double)] = []
+        var remaining = seconds
+        var dayEnd = end
+        var dayStart = calendar.startOfDay(for: end)
+        while remaining > 0 {
+            let part = min(remaining, dayEnd.timeIntervalSince(dayStart))
+            if part > 0 { result.append((dayKey(dayStart, calendar: calendar), part)) }
+            remaining -= part
+            dayEnd = dayStart
+            // startOfDay of the previous day's last second: a day may begin at 01:00 when DST starts at midnight.
+            dayStart = calendar.startOfDay(for: dayStart.addingTimeInterval(-1))
+        }
+        return result
+    }
+
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }

@@ -22,6 +22,9 @@ struct RudimentApp: App {
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 PracticeReminder.reschedule(settings: controller.settings, library: library)
+            } else if scenePhase == .background {
+                controller.checkpoint()
+                library.waitForPendingWrites()
             }
         }
     }
