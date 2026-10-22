@@ -48,8 +48,15 @@ struct ScoreKeeper {
     var checkHands = true
     /// Count extra taps against accuracy. Off for the microphone, which also hears room noise.
     var penalizeStrays = true
+    /// Treat a hit on a flam/drag grace note as hitting the stroke itself (microphone input hears both).
+    var acceptsGraceHits = false
+    /// Stop a note's window halfway to its neighbors. Off for latency calibration, whose wide window
+    /// exists to catch a large unknown offset.
+    var limitsReachToNeighbors = true
 
     private(set) var pending: [ExpectedNote] = []
+    /// Every note added so far (judged ones too), by time. A note's neighbors bound its windows.
+    private var timeline: [ExpectedNote] = []
     private(set) var counts: [Grade: Int] = [:]
     private(set) var combo = 0
     private(set) var maxCombo = 0
@@ -96,8 +103,11 @@ struct ScoreKeeper {
     static let ladderPassAccuracy = 0.9
 
     mutating func add(_ notes: [ExpectedNote]) {
+        guard !notes.isEmpty else { return }
         pending.append(contentsOf: notes)
         pending.sort { $0.time < $1.time }
+        timeline.append(contentsOf: notes)
+        timeline.sort { $0.time < $1.time }
         if let first = notes.map(\.time).min() {
             firstNoteTime = min(firstNoteTime ?? first, first)
         }
@@ -106,7 +116,13 @@ struct ScoreKeeper {
     /// Judges a tap. Returns nil for a stray tap that is not close to any expected note.
     mutating func tap(hand: Hand?, at sample: Double) -> Judgment? {
         let window = windows.ok * sampleRate
-        let candidates = pending.indices.filter { abs(Double(pending[$0].time) - sample) <= window }
+        func distance(_ i: Int) -> Double { abs(sample - Double(pending[i].time)) }
+        let candidates = pending.indices.filter { i in
+            let delta = sample - Double(pending[i].time)
+            guard abs(delta) <= window else { return false }
+            let reach = reach(of: pending[i])
+            return delta < 0 ? -delta <= reach.early : delta <= reach.late
+        }
         guard !candidates.isEmpty else {
             strayTaps += 1
             // Taps during the count-in are free; extra taps once notes are due cost accuracy.
@@ -116,7 +132,6 @@ struct ScoreKeeper {
             }
             return nil
         }
-        func distance(_ i: Int) -> Double { abs(Double(pending[i].time) - sample) }
         let nearest = candidates.min { distance($0) < distance($1) }!
         var chosen = nearest
         var handMatches = true
@@ -128,13 +143,16 @@ struct ScoreKeeper {
             }
         }
         let note = pending.remove(at: chosen)
-        let offset = (sample - Double(note.time)) / sampleRate
+        let offset = gradedOffset(of: sample, for: note) / sampleRate
+        // Precision is relative to the subdivision: halfway to the next note is never "Perfect".
+        let gaps = neighborGaps(of: note, hand: nil)
+        let half = (offset < 0 ? gaps.before : gaps.after) / 2 / sampleRate
         let grade: Grade
         if !handMatches {
             grade = .wrongHand
-        } else if abs(offset) <= windows.perfect {
+        } else if abs(offset) <= min(windows.perfect, half * 0.75) {
             grade = .perfect
-        } else if abs(offset) <= windows.good {
+        } else if abs(offset) <= min(windows.good, half * 0.9) {
             grade = .good
         } else {
             grade = .ok
@@ -143,6 +161,46 @@ struct ScoreKeeper {
         let judgment = Judgment(grade: grade, offsetMs: offset * 1000, note: note)
         record(judgment)
         return judgment
+    }
+
+    /// Timing offset in samples used for the grade (positive = late). With `acceptsGraceHits`, a hit
+    /// anywhere from the first grace note to the stroke counts as on time. Matching uses the plain
+    /// distance, so a grace window never pulls a hit away from the previous note.
+    private func gradedOffset(of sample: Double, for note: ExpectedNote) -> Double {
+        let time = Double(note.time)
+        guard acceptsGraceHits, note.graceLead > 0, sample < time else { return sample - time }
+        let grace = time - Double(note.graceLead)
+        return sample >= grace ? 0 : sample - grace
+    }
+
+    /// How early and how late (samples) a hit may be and still belong to `note`: halfway to the
+    /// previous and to the next note (same-hand ones when hands are checked), capped by the OK window.
+    /// Each side is bounded separately, so a close neighbor on one side doesn't shrink the other.
+    private func reach(of note: ExpectedNote) -> (early: Double, late: Double) {
+        let window = windows.ok * sampleRate
+        guard limitsReachToNeighbors else { return (window, window) }
+        let gaps = neighborGaps(of: note, hand: checkHands ? note.hand : nil)
+        return (min(window, gaps.before / 2), min(window, gaps.after / 2))
+    }
+
+    /// Distance (samples) to the nearest earlier and later note at another time, optionally of one hand.
+    private func neighborGaps(of note: ExpectedNote, hand: Hand?) -> (before: Double, after: Double) {
+        // Binary search for the first note at or after `note.time`.
+        var low = 0
+        var high = timeline.count
+        while low < high {
+            let mid = (low + high) / 2
+            if timeline[mid].time < note.time { low = mid + 1 } else { high = mid }
+        }
+        var before = Double.infinity
+        var after = Double.infinity
+        if let i = timeline[..<low].lastIndex(where: { hand == nil || $0.hand == hand }) {
+            before = Double(note.time - timeline[i].time)
+        }
+        if let i = timeline[low...].firstIndex(where: { $0.time > note.time && (hand == nil || $0.hand == hand) }) {
+            after = Double(timeline[i].time - note.time)
+        }
+        return (before, after)
     }
 
     /// Marks every note whose window has fully passed as missed.

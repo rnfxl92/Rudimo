@@ -81,14 +81,18 @@ public struct ExpectedNote: Sendable, Equatable {
     public var strokeIndex: Int
     public var cycle: Int
     public var run = 0
+    /// Samples between the first grace note of a flam or drag and this stroke (0 without grace notes).
+    public var graceLead: Int64 = 0
 
-    public init(time: Int64, hand: Hand, accent: Bool, strokeIndex: Int, cycle: Int, run: Int = 0) {
+    public init(time: Int64, hand: Hand, accent: Bool, strokeIndex: Int, cycle: Int, run: Int = 0,
+                graceLead: Int64 = 0) {
         self.time = time
         self.hand = hand
         self.accent = accent
         self.strokeIndex = strokeIndex
         self.cycle = cycle
         self.run = run
+        self.graceLead = graceLead
     }
 }
 
@@ -661,19 +665,27 @@ public struct SequencerCore {
             Int64((barStart + tick * spt + latency - offsetSeconds * sampleRate).rounded())
         }
         let pattern = patterns[patternIndex]
+        // Keep the drag inside the previous subdivision at fast tempos.
+        let dragScale = max(0.5, min(1, (spt * 3 / sampleRate) / Self.dragGraceSeconds.0))
 
         if logExpected {
             for (index, stroke) in pattern.strokes.enumerated() where expectedCount < Self.expectedCapacity {
+                let graceSeconds: Double
+                switch stroke.ornament {
+                case .flam: graceSeconds = Self.flamGraceSeconds
+                case .drag: graceSeconds = Self.dragGraceSeconds.0 * dragScale
+                case .none, .buzz: graceSeconds = 0
+                }
                 expected[expectedCount] = ExpectedNote(
                     time: Int64((barStart + Double(stroke.tick) * spt).rounded()),
                     hand: flipped ? stroke.hand.flipped : stroke.hand,
-                    accent: stroke.accent, strokeIndex: index, cycle: cycle, run: run)
+                    accent: stroke.accent, strokeIndex: index, cycle: cycle, run: run,
+                    graceLead: Int64((graceSeconds * sampleRate).rounded()))
                 expectedCount += 1
             }
         }
 
         if mix.drumOn && !(gap && config.gapMutesGuide) {
-            let dragScale = max(0.5, min(1, (spt * 3 / sampleRate) / Self.dragGraceSeconds.0))
             for stroke in pattern.strokes {
                 let tick = Double(stroke.tick)
                 let hand = flipped ? stroke.hand.flipped : stroke.hand
@@ -696,7 +708,6 @@ public struct SequencerCore {
                     enqueue(Trigger(time: time(tick, offsetSeconds: Self.flamGraceSeconds),
                                     sound: graceSound, gain: 0.3 * mix.drumVolume, pan: gracePan))
                 case .drag:
-                    // Keep the drag inside the previous subdivision at fast tempos.
                     enqueue(Trigger(time: time(tick, offsetSeconds: Self.dragGraceSeconds.0 * dragScale),
                                     sound: graceSound, gain: 0.27 * mix.drumVolume, pan: gracePan))
                     enqueue(Trigger(time: time(tick, offsetSeconds: Self.dragGraceSeconds.1 * dragScale),

@@ -347,11 +347,14 @@ final class PracticeController {
         if mode == .calibration {
             keeper.checkHands = false
             keeper.windows.ok = 0.3
+            keeper.limitsReachToNeighbors = false
         }
         if input == .microphone {
             // The microphone can't tell hands apart and also hears the room.
             keeper.checkHands = false
             keeper.penalizeStrays = false
+            // Fast flams arrive as two hits (grace + stroke) once the cluster window gets short.
+            keeper.acceptsGraceHits = true
         }
         scoreKeeper = keeper
         hud = GameHUD()
