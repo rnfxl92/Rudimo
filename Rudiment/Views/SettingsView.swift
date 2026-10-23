@@ -127,8 +127,8 @@ struct SettingsView: View {
                     Picker(String(localized: "입력"), selection: $controller.settings.challengeInput) {
                         ForEach(ChallengeInput.allCases) { Text($0.title).tag($0) }
                     }
-                    LabeledContent(String(localized: "화면 패드 지연 보정"), value: "\(Int(controller.settings.inputOffsetMs))ms")
-                    Slider(value: $controller.settings.inputOffsetMs, in: -200...300, step: 5)
+                    LabeledSlider(title: String(localized: "화면 패드 지연 보정"), value: $controller.settings.inputOffsetMs,
+                                  unit: .milliseconds)
                     Button(String(localized: "자동 측정")) { showCalibration = true }
                 } header: {
                     Text(String(localized: "챌린지 판정"))
@@ -139,8 +139,8 @@ struct SettingsView: View {
                 Section {
                     LabeledSlider(title: String(localized: "마이크 감도"), value: $controller.settings.micSensitivity)
                     Toggle(String(localized: "에코 제거 (스피커 사용 시)"), isOn: $controller.settings.micEchoCancellation)
-                    LabeledContent(String(localized: "마이크 지연 보정"), value: "\(Int(controller.settings.micOffsetMs))ms")
-                    Slider(value: $controller.settings.micOffsetMs, in: -200...300, step: 5)
+                    LabeledSlider(title: String(localized: "마이크 지연 보정"), value: $controller.settings.micOffsetMs,
+                                  unit: .milliseconds)
                 } header: {
                     Text(String(localized: "마이크 판정"))
                 } footer: {
@@ -223,13 +223,48 @@ struct SettingsView: View {
 }
 
 private struct LabeledSlider: View {
+    enum Unit {
+        /// 0…1 shown as a percentage.
+        case percent
+        /// Latency offset, -200…300 ms in 5 ms steps.
+        case milliseconds
+    }
+
     let title: String
     @Binding var value: Double
+    var unit = Unit.percent
+
+    private var text: String {
+        switch unit {
+        case .percent: "\(Int((value * 100).rounded()))%"
+        case .milliseconds: "\(Int(value))ms"
+        }
+    }
+
+    /// VoiceOver reads "ms" letter by letter, so the spoken value spells the unit out.
+    private var spokenText: String {
+        switch unit {
+        case .percent: text
+        case .milliseconds: String(localized: "\(Int(value))밀리초")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            LabeledContent(title, value: "\(Int((value * 100).rounded()))%")
-            Slider(value: $value, in: 0...1)
+            // The slider carries the title and value for VoiceOver; this row would only repeat them.
+            LabeledContent(title, value: text)
+                .accessibilityHidden(true)
+            slider
+                .accessibilityLabel(title)
+                .accessibilityValue(spokenText)
+        }
+    }
+
+    @ViewBuilder
+    private var slider: some View {
+        switch unit {
+        case .percent: Slider(value: $value, in: 0...1) { Text(title) }
+        case .milliseconds: Slider(value: $value, in: -200...300, step: 5) { Text(title) }
         }
     }
 }

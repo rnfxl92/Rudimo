@@ -36,15 +36,18 @@ public final class PracticeEngine: @unchecked Sendable {
     /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
     public let microphone: MicrophoneOptions?
 
+    // The callbacks are main-actor isolated: they are set from the main thread and the notification
+    // observers below deliver on the main queue, so the class's `@unchecked Sendable` doesn't cover them.
+
     /// Called on the main thread when the system interrupts playback (calls, Siri, other apps).
-    public var onInterruption: (() -> Void)?
+    @MainActor public var onInterruption: (@MainActor () -> Void)?
     /// Called on the main thread after a media-services reset. This engine must be discarded.
-    public var onMediaServicesReset: (() -> Void)?
+    @MainActor public var onMediaServicesReset: (@MainActor () -> Void)?
     /// Called on the main thread when the output route changes (e.g. headphones connected).
-    public var onRouteChange: (() -> Void)?
+    @MainActor public var onRouteChange: (@MainActor () -> Void)?
     /// Called on the main thread when the audio engine stopped during playback and could not be
     /// restarted (e.g. after a device change). Playback has been stopped.
-    public var onEngineStopped: (() -> Void)?
+    @MainActor public var onEngineStopped: (@MainActor () -> Void)?
 
     /// False when the I/O unit is not rendering, even though the sequencer may have been started.
     public var isEngineRunning: Bool { engine.isRunning }
@@ -54,8 +57,9 @@ public final class PracticeEngine: @unchecked Sendable {
         let session = AVAudioSession.sharedInstance()
         if let microphone {
             // .measurement disables the system's own input processing when echo cancellation is off.
+            // No .mixWithOthers here: the microphone would score music from other apps as hits.
             try? session.setCategory(.playAndRecord, mode: microphone.echoCancellation ? .default : .measurement,
-                                     options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
+                                     options: [.defaultToSpeaker, .allowBluetoothA2DP])
         } else {
             try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         }
@@ -102,20 +106,23 @@ public final class PracticeEngine: @unchecked Sendable {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session,
                                             queue: .main) { [weak self] note in
-            self?.handleInterruption(note)
+            // Read the payload here: the notification itself isn't Sendable.
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            MainActor.assumeIsolated { self?.handleInterruption(type: raw) }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
                                             object: session, queue: .main) { [weak self] _ in
             // Every audio object is invalid after a reset; the owner must build a new engine.
-            self?.onMediaServicesReset?()
+            MainActor.assumeIsolated { self?.onMediaServicesReset?() }
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session,
                                             queue: .main) { [weak self] note in
-            self?.handleRouteChange(note)
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            MainActor.assumeIsolated { self?.handleRouteChange(reason: raw) }
         })
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                             queue: .main) { [weak self] _ in
-            self?.handleConfigurationChange()
+            MainActor.assumeIsolated { self?.handleConfigurationChange() }
         })
     }
 
@@ -130,7 +137,7 @@ public final class PracticeEngine: @unchecked Sendable {
     /// Starts hit detection on the microphone. `handler` is called on the main thread.
     /// The engine must have been created with `microphone` options and be running.
     public func startMicrophone(sensitivity: Double, clusterGap: Double = 0.036,
-                                handler: @escaping @MainActor (MicrophoneEvents) -> Void) throws {
+                                handler: @escaping @MainActor @Sendable (MicrophoneEvents) -> Void) throws {
         guard microphone != nil else { return }
         stopMicrophone()
         if !engine.isRunning { try engine.start() }
@@ -241,9 +248,8 @@ public final class PracticeEngine: @unchecked Sendable {
         bridge.send(.setOutputLatency(Int(AVAudioSession.sharedInstance().outputLatency * sampleRate)))
     }
 
-    private func handleInterruption(_ note: Notification) {
-        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+    @MainActor private func handleInterruption(type raw: UInt?) {
+        guard let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
             stop()
@@ -256,15 +262,14 @@ public final class PracticeEngine: @unchecked Sendable {
         }
     }
 
-    private func handleRouteChange(_ note: Notification) {
+    @MainActor private func handleRouteChange(reason raw: UInt?) {
         refreshOutputLatency()
         onRouteChange?()
         let wasPersonal = outputWasPersonal
         outputWasPersonal = Self.outputIsPersonal()
         // Unplugged headphones: stop like other audio apps instead of carrying on through the speaker.
         guard transportRunning,
-              let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)
+              let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)
         else { return }
         stop()
         onEngineStopped?()
@@ -272,7 +277,7 @@ public final class PracticeEngine: @unchecked Sendable {
 
     /// AVAudioEngine stops itself when the hardware format changes (e.g. AirPods with another sample
     /// rate). Restart it so playback continues; the source node keeps its format and the mixer converts.
-    private func handleConfigurationChange() {
+    @MainActor private func handleConfigurationChange() {
         refreshOutputLatency()
         guard transportRunning else { return }
         let wasPersonal = outputWasPersonal
@@ -303,10 +308,10 @@ private final class MicrophoneTap: @unchecked Sendable {
     private let state: OSAllocatedUnfairLock<State>
     private let inputLatency: Double
     private let sampleRate: Double
-    private let handler: @MainActor (MicrophoneEvents) -> Void
+    private let handler: @MainActor @Sendable (MicrophoneEvents) -> Void
 
     init(sampleRate: Double, sensitivity: Double, inputLatency: Double,
-         handler: @escaping @MainActor (MicrophoneEvents) -> Void) {
+         handler: @escaping @MainActor @Sendable (MicrophoneEvents) -> Void) {
         self.sampleRate = sampleRate
         self.inputLatency = inputLatency
         self.handler = handler

@@ -1293,3 +1293,281 @@ final class ReminderAndHistoryTests: XCTestCase {
         XCTAssertEqual(UserLibrary(fileURL: url).challengeHistory[id]?.count, UserLibrary.historyLimit)
     }
 }
+
+final class PreviewAndControllerLogicTests: XCTestCase {
+    private let rate = 48_000.0
+
+    private func makeCore(_ patterns: [Rudiment], bpm: Double = 240) -> SequencerCore {
+        var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+        core.patterns = patterns.map(SequencerPattern.init)
+        core.countInBeats = 0
+        core.bpm = bpm
+        return core
+    }
+
+    /// Renders `seconds` and returns every bar generated meanwhile, in order.
+    private func bars(_ core: inout SequencerCore, seconds: Double) -> [BarInfo] {
+        var seen: [Int64: BarInfo] = [:]
+        var left = [Float](repeating: 0, count: 256)
+        var right = left
+        for _ in 0..<Int(seconds * rate / 256) {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 256, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            let snap = core.snapshot()
+            for bar in [snap.bar].compactMap({ $0 }) + snap.upcomingBars { seen[bar.startSample] = bar }
+        }
+        return seen.values.sorted { $0.startSample < $1.startSample }
+    }
+
+    /// Takes a preview at the current playhead, plays on, and checks the preview against what played.
+    private func assertPreviewMatches(_ core: inout SequencerCore, count: Int = 8, minimum: Int,
+                                      file: StaticString = #filePath, line: UInt = #line) throws {
+        let snap = core.snapshot()
+        let heard = try XCTUnwrap(snap.bar, file: file, line: line)
+        let preview = heard.upcomingCycles(generated: snap.upcomingBars, config: core.config, routine: core.routine,
+                                           patternCount: core.patterns.count, count: count)
+        // The bars known at preview time may already be gone from the window once playback moves on.
+        var byStart: [Int64: BarInfo] = [:]
+        for bar in [heard] + snap.upcomingBars + bars(&core, seconds: 30) { byStart[bar.startSample] = bar }
+        let played = byStart.values.sorted { $0.startSample < $1.startSample }
+            .filter { $0.startSample >= heard.startSample && !$0.isCountIn }
+        let actual = played.prefix(preview.count).map {
+            UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap)
+        }
+        XCTAssertGreaterThanOrEqual(preview.count, minimum, file: file, line: line)
+        XCTAssertEqual(preview, Array(actual), file: file, line: line)
+    }
+
+    private func rudiments(_ count: Int) -> [Rudiment] { Array(RudimentLibrary.all.prefix(count)) }
+
+    func testPreviewFollowsAutoFlipChangedMidRun() throws {
+        var core = makeCore(rudiments(1))
+        core.config.autoFlipEvery = 3
+        core.start()
+        _ = bars(&core, seconds: 2.1)
+        // The old preview used `cycle % autoFlip` and drifted from the core's flip counter here.
+        core.config.autoFlipEvery = 2
+        _ = bars(&core, seconds: 0.05)
+        try assertPreviewMatches(&core, minimum: 8)
+    }
+
+    func testPreviewFollowsRoutineAndGapClick() throws {
+        var core = makeCore(rudiments(2))
+        core.config.gapPlayCycles = 2
+        core.config.gapMuteCycles = 1
+        core.routine = [RoutineStepPlan(patternIndex: 0, cycles: 3, bpm: 0), RoutineStepPlan(patternIndex: 1, cycles: 4, bpm: 0)]
+        core.start()
+        _ = bars(&core, seconds: 1.2)
+        try assertPreviewMatches(&core, minimum: 4)
+    }
+
+    func testPreviewEndsWithALimitedRun() throws {
+        var core = makeCore(rudiments(1))
+        core.config.stopAfterCycles = 5
+        core.start()
+        _ = bars(&core, seconds: 0.5)
+        let snap = core.snapshot()
+        let heard = try XCTUnwrap(snap.bar)
+        let preview = heard.upcomingCycles(generated: snap.upcomingBars, config: core.config, routine: [],
+                                           patternCount: 1, count: 10)
+        XCTAssertEqual(preview.count, 5 - heard.cycle)
+    }
+
+    func testRandomPreviewWithOnePatternDoesNotStop() throws {
+        var core = makeCore(rudiments(1))
+        core.config.randomEvery = 2
+        core.start()
+        _ = bars(&core, seconds: 0.5)
+        try assertPreviewMatches(&core, minimum: 8)
+    }
+
+    func testRandomPreviewStopsWhereTheSequenceIsUnknown() throws {
+        var core = makeCore(rudiments(3))
+        core.config.randomEvery = 1
+        core.start(seed: 7)
+        _ = bars(&core, seconds: 0.5)
+        try assertPreviewMatches(&core, minimum: 1)
+    }
+
+    func testPreviewSwitchesToAPoolSentAfterTheNewestBar() throws {
+        let all = rudiments(2)
+        var core = makeCore([all[0]])
+        core.start()
+        _ = bars(&core, seconds: 0.6)
+        let snap = core.snapshot()
+        let heard = try XCTUnwrap(snap.bar)
+        // What `setPatterns` does on the audio thread when the selection changes to all[1].
+        core.patterns = [all[1], all[0]].map(SequencerPattern.init)
+        core.patternIndex = 0
+        core.generation = 1
+        let preview = heard.upcomingCycles(generated: snap.upcomingBars, config: core.config, routine: [],
+                                           patternCount: 1,
+                                           pending: PendingPool(generation: 1, patternIndex: 0, patternCount: 2), count: 6)
+        var byStart: [Int64: BarInfo] = [:]
+        for bar in [heard] + snap.upcomingBars + bars(&core, seconds: 10) { byStart[bar.startSample] = bar }
+        let actual = byStart.values.sorted { $0.startSample < $1.startSample }
+            .filter { $0.startSample >= heard.startSample }.prefix(preview.count)
+            .map { UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap) }
+        XCTAssertEqual(preview.count, 6)
+        XCTAssertEqual(preview, Array(actual))
+        XCTAssertEqual(preview.last?.generation, 1)
+    }
+
+    func testDuringTheCountInThePreviewStartsWithTheFirstCycle() throws {
+        var core = makeCore(rudiments(1), bpm: 60)
+        core.config.countInBeats = 4
+        core.config.autoFlipEvery = 1
+        core.start()
+        _ = bars(&core, seconds: 0.4)
+        let snap = core.snapshot()
+        let heard = try XCTUnwrap(snap.bar)
+        XCTAssertTrue(heard.isCountIn)
+        let preview = heard.upcomingCycles(generated: snap.upcomingBars, config: core.config, routine: [],
+                                           patternCount: 1, count: 3)
+        XCTAssertEqual(preview.map(\.flipped), [false, true, false])
+    }
+
+    func testDisplayedPlayheadHoldsAtTheCurrentNote() throws {
+        let rudiment = Rudiment(id: "t", number: nil, name: "T", category: .custom, beats: 2,
+                                strokes: [Stroke(tick: 0, hand: .right), Stroke(tick: 12, hand: .left)])
+        var snap = PlaybackSnapshot()
+        snap.bar = BarInfo(startSample: 0, samplesPerTick: 1, ticks: 48, patternIndex: 0, generation: 0,
+                           flipped: false, bpm: 80, isCountIn: false, cycle: 0)
+        snap.tick = 7.3
+        XCTAssertEqual(snap.heldAtNote(of: rudiment).tick, 0)
+        snap.tick = 13.9
+        XCTAssertEqual(snap.heldAtNote(of: rudiment).tick, 12)
+        snap.tick = 30.5   // The second beat has no stroke: hold at its start.
+        XCTAssertEqual(snap.heldAtNote(of: rudiment).tick, 24)
+        snap.bar?.isCountIn = true
+        snap.tick = 13.9
+        XCTAssertEqual(snap.heldAtNote(of: rudiment).tick, 0)
+        // Every position within one note shows the same, so the screen isn't invalidated meanwhile.
+        snap.bar?.isCountIn = false
+        let held = (12..<24).map { tick -> PlaybackSnapshot in
+            snap.tick = Double(tick) + 0.5
+            return snap.heldAtNote(of: rudiment)
+        }
+        XCTAssertEqual(Set(held.map(\.tick)), [12])
+    }
+
+    func testPracticeSegmentsSplitAtCheckpointsAndKeepTheTempoHold() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        var segments = PracticeSegments(now: { clock })
+        segments.beginSession()
+        segments.begin(rudimentID: "a", bpm: 100)
+        clock += 60
+        let first = segments.checkpoint()
+        XCTAssertEqual(first, .init(rudimentID: "a", seconds: 60, bpm: 100, tempoHeldSeconds: 60))
+        clock += 30
+        XCTAssertEqual(segments.sessionSeconds, 90)
+        let second = segments.end()
+        XCTAssertEqual(second, .init(rudimentID: "a", seconds: 30, bpm: 100, tempoHeldSeconds: 90))
+        XCTAssertNil(segments.end())
+        segments.begin(rudimentID: "b", bpm: 120)
+        clock += 10
+        XCTAssertEqual(segments.end()?.tempoHeldSeconds, 10)   // A new segment restarts the tempo hold.
+        XCTAssertEqual(segments.sessionSeconds, 100)
+        segments.beginSession()
+        XCTAssertEqual(segments.sessionSeconds, 0)
+    }
+
+    func testPatternPlanForRoutinesRandomAndGames() throws {
+        let all = RudimentLibrary.all
+        let lookup: (String) -> Rudiment? = { id in all.first { $0.id == id } }
+        let routine = Routine(id: "r", name: "R", steps: [
+            RoutineStep(rudimentID: all[0].id, cycles: 2, bpm: 100),
+            RoutineStep(rudimentID: all[1].id, cycles: 0, bpm: 120),
+            RoutineStep(rudimentID: all[0].id, cycles: 1, bpm: 140),
+        ])
+        let plan = PatternPlan.make(gameMode: nil, routine: routine, random: true, randomPool: all, selected: all[3],
+                                    currentID: nil, scaledBPM: { $0 / 2 }, rudiment: lookup, randomIndex: { _ in 0 })
+        XCTAssertEqual(plan.pool.map(\.id), [all[0].id, all[1].id])
+        XCTAssertEqual(plan.routine, [RoutineStepPlan(patternIndex: 0, cycles: 2, bpm: 50),
+                                      RoutineStepPlan(patternIndex: 1, cycles: 1, bpm: 60),
+                                      RoutineStepPlan(patternIndex: 0, cycles: 1, bpm: 70)])
+
+        let random = PatternPlan.make(gameMode: nil, routine: nil, random: true, randomPool: Array(all.prefix(5)),
+                                      selected: all[0], currentID: all[3].id, scaledBPM: { $0 }, rudiment: lookup,
+                                      randomIndex: { _ in XCTFail("keeps the current rudiment"); return 0 })
+        XCTAssertEqual(random.index, 3)
+
+        let calibration = PatternPlan.make(gameMode: .calibration, routine: routine, random: true, randomPool: all,
+                                           selected: all[0], currentID: nil, scaledBPM: { $0 }, rudiment: lookup,
+                                           randomIndex: { _ in 0 })
+        XCTAssertEqual(calibration.pool, [PatternPlan.calibrationClick])
+        XCTAssertTrue(calibration.routine.isEmpty)
+
+        let challenge = PatternPlan.make(gameMode: .challenge, routine: nil, random: true, randomPool: all,
+                                         selected: all[2], currentID: nil, scaledBPM: { $0 }, rudiment: lookup,
+                                         randomIndex: { _ in 0 })
+        XCTAssertEqual(challenge.pool.map(\.id), [all[2].id])
+    }
+
+    @MainActor
+    func testUnreadableLibraryFileIsNotOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-locked-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("userdata.json")
+        let original = Data(#"{"dailySeconds":{"2026-10-01":1234}}"#.utf8)
+        try original.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        XCTAssertThrowsError(try Data(contentsOf: url), "precondition: the file must be unreadable")
+
+        let library = UserLibrary(fileURL: url)
+        library.record(rudimentID: RudimentLibrary.all[0].id, seconds: 60, bpm: 100)
+        library.waitForPendingWrites()
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    /// `fileExists` says false for a file in a folder that can't be read; that must not look like a
+    /// first launch.
+    @MainActor
+    func testUnreadableFolderBlocksSavesButAMissingFileDoesNot() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-locked-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        XCTAssertFalse(UserLibrary(fileURL: dir.appendingPathComponent("missing.json")).savesBlocked)
+        let url = dir.appendingPathComponent("userdata.json")
+        try Data(#"{"dailySeconds":{"2026-10-01":1234}}"#.utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "precondition: the folder hides the file")
+        XCTAssertTrue(UserLibrary(fileURL: url).savesBlocked)
+    }
+
+    /// A prewarmed launch can find the file still protected; it is read again once the app is active.
+    @MainActor
+    func testBlockedLibraryLoadsWhenTheFileBecomesReadable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-locked-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("userdata.json")
+        try Data(#"{"dailySeconds":{"2026-10-01":1234}}"#.utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        let untouched = UserLibrary(fileURL: url)
+        let changed = UserLibrary(fileURL: url)
+        XCTAssertTrue(untouched.savesBlocked)
+        changed.record(rudimentID: RudimentLibrary.all[0].id, seconds: 60, bpm: 100)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+
+        untouched.retryLoadIfBlocked()
+        XCTAssertFalse(untouched.savesBlocked)
+        XCTAssertFalse(untouched.showsUnreadableDataWarning)
+        XCTAssertEqual(untouched.dailySeconds["2026-10-01"], 1234)
+
+        // Loading now would silently drop the minute recorded meanwhile: keep blocking and say so.
+        changed.retryLoadIfBlocked()
+        XCTAssertTrue(changed.savesBlocked)
+        XCTAssertTrue(changed.showsUnreadableDataWarning)
+    }
+}

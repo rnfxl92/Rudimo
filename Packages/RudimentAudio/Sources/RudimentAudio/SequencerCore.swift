@@ -118,9 +118,165 @@ public struct BarInfo: Sendable, Equatable {
     public var cycleOnPattern = 0
     /// Random mode: the pattern announced to follow this one when the bar was generated (-1 if none).
     public var nextPatternIndex = -1
+    /// Cycles played since the last auto-flip, before this one.
+    public var cyclesSinceFlip = 0
+
+    /// The sequencer's counters as they were when this bar was generated.
+    var counters: CycleCounters {
+        get {
+            CycleCounters(cycle: cycle, patternIndex: patternIndex, flipped: flipped, cyclesOnPattern: cycleOnPattern,
+                          cyclesSinceFlip: cyclesSinceFlip, routineStep: max(0, routineStep), cyclesInStep: cycleInStep)
+        }
+        set {
+            cycle = newValue.cycle
+            patternIndex = newValue.patternIndex
+            flipped = newValue.flipped
+            cycleOnPattern = newValue.cyclesOnPattern
+            cyclesSinceFlip = newValue.cyclesSinceFlip
+            cycleInStep = newValue.cyclesInStep
+        }
+    }
 
     static let empty = BarInfo(startSample: 0, samplesPerTick: 1, ticks: 0, patternIndex: -1, generation: 0,
                                flipped: false, bpm: 0, isCountIn: false, cycle: 0)
+}
+
+/// Per-cycle counters of the sequencer. The audio thread advances them between bars and the
+/// main-thread preview advances copies of them, so both follow one set of rules (auto-flip, random
+/// changes, routine steps, gap clicks, run length). Plain data only.
+struct CycleCounters: Sendable, Equatable {
+    var cycle = 0
+    var patternIndex = 0
+    var flipped = false
+    var cyclesOnPattern = 0
+    var cyclesSinceFlip = 0
+    var routineStep = 0
+    var cyclesInStep = 0
+
+    struct Advance {
+        /// The routine step entered by this advance, if any.
+        var enteredStep: RoutineStepPlan?
+        /// Random mode changes pattern now. Only flagged: the audio thread draws the new pattern.
+        var randomSwitch = false
+    }
+
+    mutating func advance(config: SequencerConfig, routine: [RoutineStepPlan], patternCount: Int) -> Advance {
+        cycle += 1
+        cyclesOnPattern += 1
+        cyclesSinceFlip += 1
+        var result = Advance()
+        if routine.indices.contains(routineStep) {
+            cyclesInStep += 1
+            if cyclesInStep >= max(1, routine[routineStep].cycles), routineStep + 1 < routine.count {
+                routineStep += 1
+                cyclesInStep = 0
+                let step = routine[routineStep]
+                if step.patternIndex >= 0, step.patternIndex < patternCount { patternIndex = step.patternIndex }
+                result.enteredStep = step
+            }
+        }
+        if config.randomEvery > 0, patternCount > 1, cyclesOnPattern >= config.randomEvery {
+            cyclesOnPattern = 0
+            result.randomSwitch = true
+        }
+        if config.autoFlipEvery > 0, cyclesSinceFlip >= config.autoFlipEvery {
+            flipped.toggle()
+            cyclesSinceFlip = 0
+        }
+        return result
+    }
+
+    /// True when this is a silent gap-click cycle.
+    func isGap(config: SequencerConfig) -> Bool {
+        let play = config.gapPlayCycles
+        let mute = config.gapMuteCycles
+        guard play > 0, mute > 0 else { return false }
+        return cycle % (play + mute) >= play
+    }
+
+    /// True when no cycle follows this one (a limited run or the routine's last step is done).
+    func isLastCycle(config: SequencerConfig, routine: [RoutineStepPlan]) -> Bool {
+        if config.stopAfterCycles > 0 && cycle + 1 >= config.stopAfterCycles { return true }
+        guard let last = routine.last, routineStep == routine.count - 1 else { return false }
+        return cyclesInStep + 1 >= max(1, last.cycles)
+    }
+}
+
+/// A pattern pool sent to the audio thread that no generated bar uses yet. The next bar switches to
+/// it at `patternIndex`.
+public struct PendingPool: Sendable, Equatable {
+    public var generation: Int
+    public var patternIndex: Int
+    public var patternCount: Int
+
+    public init(generation: Int, patternIndex: Int, patternCount: Int) {
+        self.generation = generation
+        self.patternIndex = patternIndex
+        self.patternCount = patternCount
+    }
+}
+
+/// One cycle as a preview expects it to be heard. `patternIndex` refers to the pool of `generation`.
+public struct UpcomingCycle: Sendable, Equatable {
+    public var generation: Int
+    public var patternIndex: Int
+    public var flipped: Bool
+    public var isGap: Bool
+}
+
+extension BarInfo {
+    /// The cycle being heard (unless it is the count-in) and the ones after it, for drawing ahead of
+    /// the audio. Bars the audio thread already generated (`generated`, oldest first) are taken as
+    /// they are; later ones are predicted with the same counters the audio thread advances. Stops at
+    /// the end of a limited run and at the second random change, since only the next pick is known.
+    /// `patternCount` is the size of the pool of the newest known bar's generation; `pending` is a
+    /// newer pool that predicted bars switch to.
+    public func upcomingCycles(generated: [BarInfo], config: SequencerConfig, routine: [RoutineStepPlan],
+                               patternCount: Int, pending: PendingPool? = nil, count: Int) -> [UpcomingCycle] {
+        func cycle(_ counters: CycleCounters, generation: Int) -> UpcomingCycle {
+            UpcomingCycle(generation: generation, patternIndex: counters.patternIndex, flipped: counters.flipped,
+                          isGap: counters.isGap(config: config))
+        }
+        let known = ([self] + generated).filter { !$0.isCountIn }
+        var result = known.prefix(count).map {
+            UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap)
+        }
+        // Predict from the newest known bar; during the count-in, from the counters the run starts with.
+        let base = known.last ?? self
+        var counters = base.counters
+        var nextRandom = base.nextPatternIndex >= 0 ? base.nextPatternIndex : nil
+        var generation = base.generation
+        var patternCount = patternCount
+        // The pending pool applies from the first predicted bar on. Its random successor is
+        // re-picked on the audio thread, so it isn't known.
+        func adoptPending() {
+            guard let pending else { return }
+            generation = pending.generation
+            patternCount = pending.patternCount
+            counters.patternIndex = pending.patternIndex
+            nextRandom = nil
+        }
+        if known.isEmpty {
+            adoptPending()
+            if result.count < count, patternCount > 0 { result.append(cycle(counters, generation: generation)) }
+        }
+        var first = !known.isEmpty
+        while result.count < count, patternCount > 0, !counters.isLastCycle(config: config, routine: routine) {
+            if first {
+                // The audio thread swaps in the pool (and its pattern index) before generating the
+                // next bar, so before that bar advances the counters.
+                adoptPending()
+                first = false
+            }
+            if counters.advance(config: config, routine: routine, patternCount: patternCount).randomSwitch {
+                guard let next = nextRandom, next < patternCount else { break }
+                counters.patternIndex = next
+                nextRandom = nil
+            }
+            result.append(cycle(counters, generation: generation))
+        }
+        return result
+    }
 }
 
 /// The last few generated bars, stored inline (no heap storage) so it can be copied on the audio thread.
@@ -164,6 +320,11 @@ struct BarWindow: Sendable {
         count = 0
     }
 
+    /// Bars that start after `sample`, oldest first (allocates; main thread only).
+    func bars(after sample: Int64) -> [BarInfo] {
+        (0..<count).map { self[(head + $0) % Self.capacity] }.filter { $0.startSample > sample }
+    }
+
     /// Newest bar that started at or before `sample`.
     func bar(containing sample: Int64) -> BarInfo? {
         var i = count - 1
@@ -191,6 +352,8 @@ public struct PlaybackSnapshot: Sendable, Equatable {
     public var rudimentID: String?
     public var nextRudimentID: String?
     public var cycle = 0
+    /// Bars already generated after `bar`, oldest first.
+    public var upcomingBars: [BarInfo] = []
     /// True once a cycle-limited run has played its last cycle to the end.
     public var finished = false
 
@@ -253,6 +416,7 @@ struct PublishedState: Sendable {
             snap.flipped = bar.flipped
             snap.generation = bar.generation
             snap.patternIndex = bar.patternIndex >= 0 ? bar.patternIndex : nil
+            snap.upcomingBars = bars.bars(after: bar.startSample)
         } else {
             snap.bpm = bpm
             snap.flipped = flipped
@@ -320,10 +484,8 @@ public struct SequencerCore {
     /// Groove resolved off the audio thread; when nil, `mix.groove` is looked up (tests only).
     var grooveData: Groove?
     var patterns: [SequencerPattern] = []
-    var patternIndex = 0
     var generation = 0
     var bpm: Double = 80
-    var flipped = false
     var config = SequencerConfig()
     var outputLatencySamples = 0
     /// Steps of the routine being played; empty for normal practice.
@@ -340,15 +502,16 @@ public struct SequencerCore {
     private(set) var isRunning = false
     private(set) var run = 0
     private(set) var now: Int64 = 0
-    private(set) var cycle = 0
+    private var counters = CycleCounters()
+    var cycle: Int { counters.cycle }
+    var patternIndex: Int { get { counters.patternIndex } set { counters.patternIndex = newValue } }
+    var flipped: Bool { get { counters.flipped } set { counters.flipped = newValue } }
     private(set) var nextPatternIndex: Int?
 
     private var lastBufferFrames = 0
     private var nextBarStart: Double = 0
     private var countInPending = 0
     private var hasStartedCycle = false
-    private var cyclesOnPattern = 0
-    private var cyclesSinceFlip = 0
     private var cyclesSinceTempo = 0
     private var accelDirection = 1.0
     private var beatCounter = 0
@@ -358,8 +521,6 @@ public struct SequencerCore {
     private var renderStartSample: Int64 = 0
     private var rngState: UInt64 = 0x9E37_79B9_7F4A_7C15
     private var bars = BarWindow()
-    private var routineStep = 0
-    private var cyclesInStep = 0
 
     // Fixed-capacity storage. `queue[queueHead..<queueEnd]` is sorted by time.
     private var queue: [Trigger]
@@ -389,10 +550,10 @@ public struct SequencerCore {
         nextBarStart = Double(now) + 0.02 * sampleRate
         countInPending = countInBeats
         hasStartedCycle = false
-        cyclesOnPattern = 0
-        cyclesSinceFlip = 0
+        let keep = (patternIndex, flipped)
+        counters = CycleCounters()
+        (counters.patternIndex, counters.flipped) = keep
         cyclesSinceTempo = 0
-        cycle = 0
         beatCounter = 0
         generationFinished = false
         finishSample = .max
@@ -405,8 +566,6 @@ public struct SequencerCore {
             accelDirection = accel.targetBPM >= accel.startBPM ? 1 : -1
         }
         bpm = min(Self.maxBPM, max(Self.minBPM, bpm))
-        routineStep = 0
-        cyclesInStep = 0
         if let first = routine.first {
             patternIndex = first.patternIndex
             if first.bpm > 0 { bpm = first.bpm }
@@ -602,6 +761,9 @@ public struct SequencerCore {
         var info = BarInfo(startSample: Int64(barStart.rounded()), samplesPerTick: spt, ticks: 0,
                            patternIndex: patterns.isEmpty ? -1 : patternIndex, generation: generation,
                            flipped: flipped, bpm: bpm, isCountIn: false, cycle: cycle)
+        // The count-in bar carries the starting counters too, so a preview can predict the first cycle.
+        info.counters = counters
+        info.nextPatternIndex = nextPatternIndex ?? -1
 
         if countInPending > 0 {
             let beats = countInPending
@@ -615,7 +777,7 @@ public struct SequencerCore {
             info.isCountIn = true
         } else if patterns.isEmpty {
             info.ticks = Timing.ticksPerBeat
-        } else if hasStartedCycle && ((stopAfterCycles > 0 && cycle + 1 >= stopAfterCycles) || routineIsOnLastCycle) {
+        } else if hasStartedCycle && counters.isLastCycle(config: config, routine: routine) {
             generationFinished = true
             finishSample = Int64(barStart.rounded())
             return
@@ -629,13 +791,9 @@ public struct SequencerCore {
             spt = sampleRate * 60.0 / (bpm * Double(Timing.ticksPerBeat))
             info.samplesPerTick = spt
             info.bpm = bpm
-            info.flipped = flipped
-            info.cycle = cycle
-            info.patternIndex = patternIndex
-            info.isGap = isGapCycle
-            info.routineStep = routine.isEmpty ? -1 : routineStep
-            info.cycleInStep = cyclesInStep
-            info.cycleOnPattern = cyclesOnPattern
+            info.counters = counters
+            info.isGap = counters.isGap(config: config)
+            info.routineStep = routine.isEmpty ? -1 : counters.routineStep
             info.nextPatternIndex = nextPatternIndex ?? -1
             scheduleCycle(barStart: barStart, samplesPerTick: spt, gap: info.isGap)
             info.ticks = patterns[patternIndex].beats * Timing.ticksPerBeat
@@ -643,20 +801,6 @@ public struct SequencerCore {
 
         nextBarStart = barStart + Double(info.ticks) * info.samplesPerTick
         bars.append(info)
-    }
-
-    /// True when the cycle about to be generated is a silent gap-click cycle.
-    private var isGapCycle: Bool {
-        let play = config.gapPlayCycles
-        let mute = config.gapMuteCycles
-        guard play > 0, mute > 0 else { return false }
-        return cycle % (play + mute) >= play
-    }
-
-    /// True when the cycle just played was the last one of the routine's last step.
-    private var routineIsOnLastCycle: Bool {
-        guard let last = routine.last, routineStep == routine.count - 1 else { return false }
-        return cyclesInStep + 1 >= max(1, last.cycles)
     }
 
     private mutating func scheduleCycle(barStart: Double, samplesPerTick spt: Double, gap: Bool) {
@@ -765,30 +909,12 @@ public struct SequencerCore {
     }
 
     private mutating func advanceCycle() {
-        cycle += 1
-        cyclesOnPattern += 1
-        cyclesSinceFlip += 1
         cyclesSinceTempo += 1
-
-        if !routine.isEmpty {
-            cyclesInStep += 1
-            if cyclesInStep >= max(1, routine[routineStep].cycles), routineStep + 1 < routine.count {
-                routineStep += 1
-                cyclesInStep = 0
-                let step = routine[routineStep]
-                if patterns.indices.contains(step.patternIndex) { patternIndex = step.patternIndex }
-                if step.bpm > 0 { bpm = min(Self.maxBPM, max(Self.minBPM, step.bpm)) }
-            }
-        }
-
-        if randomEvery > 0, patterns.count > 1, cyclesOnPattern >= randomEvery {
+        let advance = counters.advance(config: config, routine: routine, patternCount: patterns.count)
+        if let step = advance.enteredStep, step.bpm > 0 { bpm = min(Self.maxBPM, max(Self.minBPM, step.bpm)) }
+        if advance.randomSwitch {
             patternIndex = nextPatternIndex ?? pickRandom(excluding: patternIndex) ?? patternIndex
             nextPatternIndex = pickRandom(excluding: patternIndex)
-            cyclesOnPattern = 0
-        }
-        if autoFlipEvery > 0, cyclesSinceFlip >= autoFlipEvery {
-            flipped.toggle()
-            cyclesSinceFlip = 0
         }
         if accel.enabled, accel.everyCycles > 0, cyclesSinceTempo >= accel.everyCycles {
             cyclesSinceTempo = 0

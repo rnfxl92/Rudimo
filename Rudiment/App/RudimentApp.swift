@@ -21,6 +21,7 @@ struct RudimentApp: App {
         }
         .onChange(of: scenePhase) {
             if scenePhase == .active {
+                if library.retryLoadIfBlocked() { controller.libraryDidLoad() }
                 PracticeReminder.reschedule(settings: controller.settings, library: library)
             } else if scenePhase == .background {
                 controller.checkpoint()
@@ -78,6 +79,13 @@ struct ContentView: View {
             Button(String(localized: "확인"), role: .cancel) {}
         } message: {
             Text(controller.audioError ?? "")
+        }
+        .alert(String(localized: "기록을 불러오지 못했어요"),
+               isPresented: Binding(get: { library.showsUnreadableDataWarning },
+                                    set: { if !$0 { library.showsUnreadableDataWarning = false } })) {
+            Button(String(localized: "확인"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "저장된 연습 기록을 읽을 수 없어요. 기존 기록을 지키기 위해 이번 실행에서는 아무것도 저장하지 않아요. 앱을 완전히 종료한 뒤 다시 열어 주세요."))
         }
         .sheet(item: $sheet) { kind in
             switch kind {
