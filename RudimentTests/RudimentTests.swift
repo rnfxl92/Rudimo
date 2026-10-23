@@ -179,6 +179,26 @@ final class SequencerTests: XCTestCase {
         XCTAssertGreaterThan(seen.count, 3)
     }
 
+    func testSnapshotCycleAndNextPatternDescribeTheAudibleBar() {
+        // Short cycles at a fast tempo: generation runs a few bars ahead of what is heard.
+        let shortest = RudimentLibrary.all.min { $0.totalTicks < $1.totalTicks }!
+        var core = makeCore(shortest, bpm: 240) {
+            $0.patterns = RudimentLibrary.all.prefix(10).map(SequencerPattern.init)
+            $0.randomEvery = 1
+        }
+        core.start(seed: 7)
+        var checked = 0
+        for _ in 0..<200 {
+            _ = render(&core, seconds: 0.02)
+            let snap = core.snapshot()
+            guard let bar = snap.bar, !bar.isCountIn else { continue }
+            XCTAssertEqual(snap.cycle, bar.cycle)
+            XCTAssertEqual(snap.nextPatternIndex, bar.nextPatternIndex >= 0 ? bar.nextPatternIndex : nil)
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 50)
+    }
+
     func testRightHandOnlyMutesLeftStrokes() throws {
         let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 1 })
         var both = makeCore(rudiment, bpm: 60) { $0.mix.metronomeOn = false }
@@ -265,7 +285,64 @@ final class ScoreKeeperTests: XCTestCase {
         keeper.add([note(1.0, .right), note(1.06, .left)])
         let judgment = try XCTUnwrap(keeper.tap(hand: .left, at: 1000))
         XCTAssertEqual(judgment.note.hand, .left)
-        XCTAssertEqual(judgment.grade, .good)
+        // 60 ms off when the notes are 60 ms apart: right on the other note, so only OK.
+        XCTAssertEqual(judgment.grade, .ok)
+    }
+
+    func testExtraHitNearAJudgedNoteDoesNotStealTheNextNote() {
+        // 16th-note diddles at 120 BPM (125 ms apart). A bounce 20 ms after a judged stroke is far
+        // closer to that stroke than to the next one, so it must not consume the next note.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.penalizeStrays = false
+        keeper.add([note(1.0, .right), note(1.125, .right), note(1.25, .left), note(1.375, .left)])
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1000)?.grade, .perfect)
+        XCTAssertNil(keeper.tap(hand: nil, at: 1020))
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1125)?.grade, .perfect)
+    }
+
+    func testGradesTightenWhenNotesAreCloserThanTheWindows() throws {
+        // 16ths at 240 BPM are ~62 ms apart: a tap halfway between two notes is not "Perfect".
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([note(1.0, .right), note(1.062, .left), note(1.124, .right), note(1.186, .left)])
+        XCTAssertEqual(keeper.tap(hand: .right, at: 1031)?.grade, .ok)
+        XCTAssertEqual(keeper.tap(hand: .left, at: 1072)?.grade, .perfect)
+    }
+
+    func testCalibrationKeepsItsWideWindow() {
+        // 160 BPM clicks are 375 ms apart; calibration must still catch a tap 200 ms early.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.windows.ok = 0.3
+        keeper.limitsReachToNeighbors = false
+        keeper.add([note(1.0, .right), note(1.375, .right), note(1.75, .right)])
+        XCTAssertEqual(keeper.tap(hand: nil, at: 800)?.note.time, 1000)
+    }
+
+    func testReachIsBoundedSeparatelyOnEachSide() {
+        // A close previous note must not shrink the window toward a distant next note.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([note(1.0, .right), note(1.125, .right), note(1.5, .right)])
+        _ = keeper.tap(hand: .right, at: 1000)
+        XCTAssertEqual(keeper.tap(hand: .right, at: 1195)?.note.time, 1125)
+    }
+
+    func testGradesStayFairAtCommonTempos() {
+        // 16ths at 160 BPM (~94 ms apart): 30 ms off is still Perfect, as with fixed windows.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.add([note(1.0, .right), note(1.094, .left), note(1.188, .right)])
+        XCTAssertEqual(keeper.tap(hand: .left, at: 1124)?.grade, .perfect)
+    }
+
+    func testGradeUsesTheGapOnTheSideOfTheTap() {
+        // A note 20 ms after the previous one but 480 ms before the next: a 30 ms late tap is Perfect.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.add([note(1.0, .right), note(1.02, .left), note(1.5, .right)])
+        _ = keeper.tap(hand: nil, at: 1000)
+        let judgment = keeper.tap(hand: nil, at: 1050)
+        XCTAssertEqual(judgment?.note.time, 1020)
+        XCTAssertEqual(judgment?.grade, .perfect)
     }
 
     func testStarThresholds() {
@@ -412,6 +489,20 @@ final class ReviewRegressionTests: XCTestCase {
         XCTAssertEqual(settings.random.categories, [.rolls])
         XCTAssertEqual(settings.random.everyCycles, RandomSettings().everyCycles)
     }
+
+    func testSettingsWithUndecodableCategoryElementFinish() {
+        // A category element that is neither a known case nor a string used to stall the unkeyed
+        // container forever. Decode off the main thread so a regression fails instead of hanging.
+        let json = #"{"random":{"categories":[1,"rolls",null,{"x":1}]}}"#
+        let done = expectation(description: "decoded")
+        var categories: Set<RudimentCategory>?
+        DispatchQueue.global().async {
+            categories = (try? JSONDecoder().decode(PracticeSettings.self, from: Data(json.utf8)))?.random.categories
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(categories, [.rolls])
+    }
 }
 
 final class RealtimeBridgeTests: XCTestCase {
@@ -473,6 +564,35 @@ final class RealtimeBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.publishedState().bpm, 90)
     }
 
+    func testSettingsSentWhileNotRenderingCoalesce() throws {
+        // A stopped engine is paused, so nothing drains the mailbox while the user edits settings.
+        let bridge = makeBridge()
+        let patterns = RudimentLibrary.all.map { [SequencerPattern($0)] }
+        for i in 0..<300 {
+            bridge.send(.setBPM(Double(60 + i % 100)))
+            bridge.send(.setPatterns(patterns[i % patterns.count], index: 0, generation: i, refreshRandom: i == 5))
+        }
+        bridge.send(.setBPM(123))
+        XCTAssertLessThanOrEqual(bridge.pendingCommandCountForTesting, 2)
+        bridge.send(.start(seed: 1))
+        bridge.send(.setBPM(150))   // Not merged across start: start must see the 123 it was queued after.
+        XCTAssertEqual(bridge.pendingCommandCountForTesting, 4)
+        render(bridge, buffers: 1)
+        XCTAssertEqual(bridge.publishedState().bpm, 150)
+        XCTAssertEqual(bridge.publishedState().generation, 299)
+    }
+
+    func testCoalescingKeepsPatternsAfterTheConfigTheyDependOn() throws {
+        // refreshRandom reads randomEvery from the config, so patterns must not jump ahead of it.
+        let bridge = makeBridge()
+        let pool = RudimentLibrary.all.prefix(4).map(SequencerPattern.init)
+        bridge.send(.setPatterns(Array(pool), index: 0, generation: 1, refreshRandom: true))
+        bridge.send(.setConfig(SequencerConfig(randomEvery: 1)))
+        bridge.send(.setPatterns(Array(pool), index: 0, generation: 2, refreshRandom: true))
+        render(bridge, buffers: 1)
+        XCTAssertGreaterThanOrEqual(bridge.publishedState().nextPatternIndex, 0)
+    }
+
     func testSteadyStateRenderingDoesNotGrowTheHeap() throws {
         let bridge = makeBridge()
         let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 40 }) // drags: many events
@@ -490,8 +610,10 @@ final class RealtimeBridgeTests: XCTestCase {
         render(bridge, buffers: 2_000, host: 20)   // ~21 s of dense audio
         var after = malloc_statistics_t()
         malloc_zone_statistics(nil, &after)
-        XCTAssertLessThanOrEqual(after.blocks_in_use, before.blocks_in_use)
-        XCTAssertLessThanOrEqual(after.size_in_use, before.size_in_use)
+        // The statistics are process-wide, so other threads (XCTest, background file writes) add a
+        // few blocks (3–7 observed). This run renders ~40 bars, so even one leak per bar fails.
+        XCTAssertLessThan(Int(after.blocks_in_use) - Int(before.blocks_in_use), 20)
+        XCTAssertLessThan(Int(after.size_in_use) - Int(before.size_in_use), 8 * 1024)
     }
 
     func testRenderNeverWaitsForTheMainThread() throws {
@@ -632,6 +754,57 @@ final class MicrophoneJudgingTests: XCTestCase {
         XCTAssertNil(keeper.tap(hand: nil, at: 1250))       // room noise between notes
         XCTAssertEqual(keeper.tap(hand: nil, at: 1540)?.grade, .good)
         XCTAssertEqual(keeper.accuracy, (1 + 0.7) / 2, accuracy: 1e-9)
+    }
+
+    func testMicrophoneHearsFlamGraceAndStrokeAsOneOnTimeNote() {
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.penalizeStrays = false
+        keeper.acceptsGraceHits = true
+        keeper.add([ExpectedNote(time: 1000, hand: .right, accent: true, strokeIndex: 0, cycle: 0, graceLead: 28),
+                    ExpectedNote(time: 1094, hand: .left, accent: false, strokeIndex: 1, cycle: 0)])
+        let grace = keeper.tap(hand: nil, at: 972)
+        XCTAssertEqual(grace?.grade, .perfect)
+        XCTAssertEqual(grace?.offsetMs ?? .nan, 0, accuracy: 1e-9)
+        XCTAssertNil(keeper.tap(hand: nil, at: 1000))   // the stroke itself, already counted
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1094)?.grade, .perfect)
+    }
+
+    func testGraceLeadDoesNotPullAHitOffThePreviousNote() {
+        // A hit 40 ms after a note is that note's, even if the next note's drag starts 58 ms early.
+        var keeper = ScoreKeeper(sampleRate: 1000)
+        keeper.checkHands = false
+        keeper.penalizeStrays = false
+        keeper.acceptsGraceHits = true
+        keeper.add([ExpectedNote(time: 1000, hand: .right, accent: false, strokeIndex: 0, cycle: 0),
+                    ExpectedNote(time: 1125, hand: .left, accent: false, strokeIndex: 1, cycle: 0, graceLead: 58)])
+        XCTAssertEqual(keeper.tap(hand: nil, at: 1040)?.note.time, 1000)
+    }
+
+    func testSequencerReportsGraceLeadForFlamsAndDrags() throws {
+        let rate = 48_000.0
+        for number in [20, 31] {   // Flam, Drag
+            let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == number })
+            var core = SequencerCore(sampleRate: rate, samples: SoundBank.makeSamples(sampleRate: rate, metronome: .click))
+            core.patterns = [SequencerPattern(rudiment)]
+            core.bpm = 80
+            core.countInBeats = 0
+            core.logExpected = true
+            core.start()
+            var left = [Float](repeating: 0, count: 512)
+            var right = left
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    core.render(frames: 512, left: l.baseAddress!, right: r.baseAddress!)
+                }
+            }
+            let notes = core.drainExpected()
+            let graced = rudiment.strokes.indices.filter { rudiment.strokes[$0].ornament == .flam || rudiment.strokes[$0].ornament == .drag }
+            XCTAssertFalse(graced.isEmpty)
+            for note in notes {
+                XCTAssertEqual(note.graceLead > 0, graced.contains(note.strokeIndex), "rudiment \(number) stroke \(note.strokeIndex)")
+            }
+        }
     }
 
     func testMicrophoneSettingsDefaultForOldData() throws {
@@ -837,6 +1010,52 @@ final class ProgressTests: XCTestCase {
 final class UserLibraryProgressTests: XCTestCase {
     private func tempURL() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("rudiment-test-\(UUID().uuidString).json")
+    }
+
+    func testPracticeAcrossMidnightIsSplitBetweenTheDays() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        let midnight = Calendar.current.startOfDay(for: Date())
+        library.record(rudimentID: rudiment.id, seconds: 600, bpm: 80, endingAt: midnight.addingTimeInterval(240))
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: midnight))
+        XCTAssertEqual(library.dailySeconds[UserLibrary.dayKey(yesterday)] ?? 0, 360, accuracy: 1e-6)
+        XCTAssertEqual(library.dailySeconds[UserLibrary.dayKey(midnight)] ?? 0, 240, accuracy: 1e-6)
+    }
+
+    func testDaySplitHandlesADayThatStartsAtOneAM() throws {
+        // Chile: clocks jump from 00:00 to 01:00 on 2026-09-06, so that day starts at 01:00.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 0)))
+        let end = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 3)))
+        let split = UserLibrary.splitByDay(seconds: end.timeIntervalSince(start), endingAt: end, calendar: calendar)
+        let parts = Dictionary(uniqueKeysWithValues: split.map { ($0.day, $0.seconds) })
+        XCTAssertEqual(parts["2026-09-05"] ?? 0, 24 * 3600, accuracy: 1e-6)
+        XCTAssertEqual(parts["2026-09-06"] ?? 0, 2 * 3600, accuracy: 1e-6)
+        XCTAssertNil(parts["2026-09-04"])
+    }
+
+    func testBestBPMUsesHowLongTheTempoWasHeld() throws {
+        // A checkpoint can cut a steady tempo into short pieces; the hold time decides, not the piece.
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        library.record(rudimentID: rudiment.id, seconds: 1.1, bpm: 150, tempoHeldSeconds: 62)
+        XCTAssertEqual(library.stats(for: rudiment.id).bestBPM, 150)
+    }
+
+    func testMomentaryTempoDoesNotSetTheBestBPM() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = UserLibrary(fileURL: url)
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first)
+        library.record(rudimentID: rudiment.id, seconds: 60, bpm: 90)
+        library.record(rudimentID: rudiment.id, seconds: 0.4, bpm: 200)   // passing through while dragging
+        XCTAssertEqual(library.stats(for: rudiment.id).bestBPM, 90)
+        XCTAssertEqual(library.stats(for: rudiment.id).practiceSeconds, 60.4, accuracy: 1e-9)
     }
 
     func testPracticeAndChallengesEarnXPBadgesAndDaily() throws {

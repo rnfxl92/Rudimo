@@ -141,8 +141,10 @@ extension RandomSettings {
             while !list.isAtEnd {
                 if let category = try? list.decode(RudimentCategory.self) {
                     decoded.insert(category)
-                } else {
-                    _ = try? list.decode(String.self)
+                } else if (try? list.superDecoder()) == nil {
+                    // superDecoder() consumes any element type; if even that fails the container
+                    // can't advance, so stop instead of spinning on the same element.
+                    break
                 }
             }
             categories = decoded

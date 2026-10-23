@@ -11,9 +11,13 @@ struct HighwayView: View {
     var lookaheadBeats: Double = 2
 
     var body: some View {
+        let flipped = controller.flipped
         TimelineView(.animation(minimumInterval: nil, paused: !controller.isPlaying)) { _ in
+            // Read the playhead here, not inside the renderer: Canvas redraws only when its captured
+            // inputs change, so a playhead read inside it froze the highway on its first frame.
+            let playhead = controller.livePlayhead()
             Canvas { context, size in
-                draw(in: context, size: size, playhead: controller.livePlayhead())
+                draw(in: context, size: size, playhead: playhead, flipped: flipped)
             }
         }
         .frame(height: large ? 380 : 260)
@@ -22,7 +26,8 @@ struct HighwayView: View {
         .accessibilityLabel(String(localized: "노트 하이웨이: \(rudiment.stickingText)"))
     }
 
-    private func draw(in context: GraphicsContext, size: CGSize, playhead: PracticeController.LivePlayhead?) {
+    private func draw(in context: GraphicsContext, size: CGSize, playhead: PracticeController.LivePlayhead?,
+                      flipped: Bool) {
         let laneWidth = size.width / 2
         let hitY = size.height * 0.82
         let lookahead = lookaheadBeats * Double(Timing.ticksPerBeat)
@@ -30,7 +35,7 @@ struct HighwayView: View {
 
         // While playing, draw the cycles the engine will actually play; otherwise preview this rudiment.
         let cycles: [PracticeController.CyclePreview] = playhead?.cycles
-            ?? Array(repeating: .init(rudiment: rudiment, flipped: controller.flipped, isGap: false), count: 4)
+            ?? Array(repeating: .init(rudiment: rudiment, flipped: flipped, isGap: false), count: 4)
         let now = playhead?.tick ?? -Double(Timing.ticksPerBeat)
 
         // Lanes.
