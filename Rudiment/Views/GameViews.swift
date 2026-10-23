@@ -84,6 +84,63 @@ private struct TouchCaptureView: UIViewRepresentable {
     }
 }
 
+/// Hardware-keyboard pads for challenges: the F/D keys = left, J/K = right. Presses are caught in UIKit for
+/// their event timestamps; SwiftUI's `onKeyPress` has none, and the time it runs lags the key press.
+struct KeyboardPads: UIViewRepresentable {
+    var isActive: Bool
+    let onTap: (Hand, TimeInterval) -> Void
+
+    func makeUIView(context: Context) -> KeyView {
+        KeyView()
+    }
+
+    func updateUIView(_ view: KeyView, context: Context) {
+        view.onTap = onTap
+        view.isActive = isActive
+    }
+
+    final class KeyView: UIView {
+        var onTap: ((Hand, TimeInterval) -> Void)?
+        /// Takes the keyboard focus only when a challenge starts (or the view appears during one), so
+        /// a user who moves focus elsewhere meanwhile, e.g. into a search field, keeps it there.
+        var isActive = false {
+            didSet { if isActive != oldValue { updateFocus() } }
+        }
+
+        override var canBecomeFirstResponder: Bool { isActive }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateFocus()
+        }
+
+        private func updateFocus() {
+            // Becoming first responder only works once the view is in a window.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window != nil else { return }
+                if isActive, !isFirstResponder {
+                    becomeFirstResponder()
+                } else if !isActive, isFirstResponder {
+                    resignFirstResponder()
+                }
+            }
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var unhandled = Set<UIPress>()
+            for press in presses {
+                // Key positions, not characters: with a Korean (or any non-Latin) input source F types "ㄹ".
+                switch press.key?.keyCode {
+                case .keyboardF, .keyboardD: onTap?(.left, press.timestamp)
+                case .keyboardJ, .keyboardK: onTap?(.right, press.timestamp)
+                default: unhandled.insert(press)
+                }
+            }
+            if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+        }
+    }
+}
+
 // MARK: - Microphone
 
 /// Shown instead of the tap pads when the microphone judges the hits.
@@ -93,7 +150,7 @@ struct MicrophoneListenView: View {
     @State private var pulse = false
 
     var body: some View {
-        let level = controller.hud.micLevel
+        let level = controller.micLevel
         VStack(spacing: 14) {
             ZStack {
                 Circle()

@@ -41,13 +41,13 @@ struct ProgressFacts: Equatable {
     var level = 1
 }
 
-struct Badge: Identifiable {
+struct Badge: Identifiable, Sendable {
     let id: String
     let title: String
     let detail: String
     let symbol: String
     /// Progress towards the badge, 0…1.
-    let progress: (ProgressFacts) -> Double
+    let progress: @Sendable (ProgressFacts) -> Double
 
     func isEarned(_ facts: ProgressFacts) -> Bool { progress(facts) >= 1 }
 }

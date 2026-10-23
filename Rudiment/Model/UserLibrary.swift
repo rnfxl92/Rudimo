@@ -129,13 +129,41 @@ final class UserLibrary {
     private(set) var celebrations: [Celebration] = []
 
     @ObservationIgnored private let fileURL: URL?
+    /// Set when the saved file exists but couldn't be read; nothing is written over it then.
+    @ObservationIgnored private(set) var savesBlocked = false
+    /// Something changed while saves were blocked, so a late load would drop it.
+    @ObservationIgnored private var changedWhileBlocked = false
+    /// Tells the user that this run's progress won't be kept; the UI clears it.
+    var showsUnreadableDataWarning = false
     /// Writes run here, off the main thread and in order; reads go through it too, so a library
     /// never loads a file that an earlier instance is still writing.
     private static let ioQueue = DispatchQueue(label: "Rudiment.UserLibrary.io", qos: .utility)
 
     init(fileURL: URL? = UserLibrary.defaultURL) {
         self.fileURL = fileURL
-        guard let fileURL, let data = Self.ioQueue.sync(execute: { try? Data(contentsOf: fileURL) }) else { return }
+        load()
+    }
+
+    /// Reads the saved file. A file that exists but can't be read blocks saving, so the user's data
+    /// isn't replaced by this run's empty library.
+    @discardableResult
+    private func load() -> Bool {
+        guard let fileURL else { return false }
+        let read = Self.ioQueue.sync { Result { try Data(contentsOf: fileURL) } }
+        let data: Data
+        switch read {
+        case .success(let contents):
+            data = contents
+        case .failure(let error) where Self.isMissingFile(error):
+            savesBlocked = false
+            return false   // First launch.
+        case .failure:
+            // Not `fileExists`: it also says false when the folder can't be read, which would look
+            // like a first launch and let the next save replace the data.
+            savesBlocked = true
+            return false
+        }
+        savesBlocked = false
         do {
             let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
             if snapshot.droppedRecords > 0 { Self.backUp(fileURL) }
@@ -157,6 +185,25 @@ final class UserLibrary {
         } catch {
             Self.backUp(fileURL)
         }
+        return true
+    }
+
+    private static func isMissingFile(_ error: Error) -> Bool {
+        if (error as? CocoaError)?.code == .fileReadNoSuchFile { return true }
+        let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+        return underlying?.domain == NSPOSIXErrorDomain && underlying?.code == Int(ENOENT)
+    }
+
+    /// Call when the app becomes active. A prewarmed launch can run before the first unlock, when
+    /// the file is still protected; read it again now, as long as nothing has changed in memory.
+    /// If it still can't be read (or changes would be lost), warn that this run won't be saved.
+    /// Returns true when the saved data was loaded just now.
+    @discardableResult
+    func retryLoadIfBlocked() -> Bool {
+        guard savesBlocked, !showsUnreadableDataWarning else { return false }
+        let loaded = !changedWhileBlocked && load()
+        if savesBlocked { showsUnreadableDataWarning = true }
+        return loaded
     }
 
     /// Never overwrite data we could not fully read: keep a copy before the next save replaces it.
@@ -382,6 +429,10 @@ final class UserLibrary {
 
     private func save() {
         guard let fileURL else { return }
+        guard !savesBlocked else {
+            changedWhileBlocked = true
+            return
+        }
         var snapshot = Snapshot()
         snapshot.customRudiments = customRudiments
         snapshot.stats = stats

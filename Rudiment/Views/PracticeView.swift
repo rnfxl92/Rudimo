@@ -7,7 +7,6 @@ struct PracticeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var sheet: SheetKind?
     @State private var showOptions = false
-    @FocusState private var keyboardFocus: Bool
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
     private var inChallenge: Bool { controller.gameMode == .challenge }
@@ -81,18 +80,11 @@ struct PracticeView: View {
                 TransportBar(large: isRegular)
             }
         }
-        .focusable(inChallenge)
-        .focused($keyboardFocus)
-        .focusEffectDisabled()
-        .onKeyPress(phases: .down) { press in
-            guard inChallenge else { return .ignored }
-            switch press.characters.lowercased() {
-            case "f", "d": controller.padTap(.left); return .handled
-            case "j", "k": controller.padTap(.right); return .handled
-            default: return .ignored
+        .background {
+            KeyboardPads(isActive: inChallenge) { hand, timestamp in
+                controller.padTap(hand, timestamp: timestamp)
             }
         }
-        .onChange(of: inChallenge) { keyboardFocus = inChallenge }
         .overlay(alignment: .top) {
             if controller.showPostureReminder {
                 postureBanner
