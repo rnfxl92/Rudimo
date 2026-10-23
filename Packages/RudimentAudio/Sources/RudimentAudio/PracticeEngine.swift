@@ -29,6 +29,8 @@ public final class PracticeEngine: @unchecked Sendable {
     private var runCounter = 0
     /// True between `start()` and `stop()`: the sequencer is meant to be audible.
     private var transportRunning = false
+    /// Whether the output was headphones (wired or Bluetooth) when last checked.
+    private var outputWasPersonal = false
     private var microphoneTap: MicrophoneTap?
     public let sampleRate: Double
     /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
@@ -108,9 +110,8 @@ public final class PracticeEngine: @unchecked Sendable {
             self?.onMediaServicesReset?()
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session,
-                                            queue: .main) { [weak self] _ in
-            self?.refreshOutputLatency()
-            self?.onRouteChange?()
+                                            queue: .main) { [weak self] note in
+            self?.handleRouteChange(note)
         })
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                             queue: .main) { [weak self] _ in
@@ -172,6 +173,7 @@ public final class PracticeEngine: @unchecked Sendable {
         refreshOutputLatency()
         bridge.send(.start(seed: seed))
         transportRunning = true
+        outputWasPersonal = Self.outputIsPersonal()
         runCounter += 1
         return runCounter
     }
@@ -254,15 +256,37 @@ public final class PracticeEngine: @unchecked Sendable {
         }
     }
 
+    private func handleRouteChange(_ note: Notification) {
+        refreshOutputLatency()
+        onRouteChange?()
+        let wasPersonal = outputWasPersonal
+        outputWasPersonal = Self.outputIsPersonal()
+        // Unplugged headphones: stop like other audio apps instead of carrying on through the speaker.
+        guard transportRunning,
+              let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)
+        else { return }
+        stop()
+        onEngineStopped?()
+    }
+
     /// AVAudioEngine stops itself when the hardware format changes (e.g. AirPods with another sample
     /// rate). Restart it so playback continues; the source node keeps its format and the mixer converts.
     private func handleConfigurationChange() {
         refreshOutputLatency()
         guard transportRunning else { return }
-        // A microphone tap was installed for the old input format, so a game can't simply continue.
-        if microphone == nil, (try? engine.start()) != nil { return }
+        let wasPersonal = outputWasPersonal
+        outputWasPersonal = Self.outputIsPersonal()
+        // Headphones gone (this can arrive before the route change): don't restart into the speaker.
+        // A microphone tap was installed for the old input format, so a game can't simply continue either.
+        if !(wasPersonal && !outputWasPersonal), microphone == nil, (try? engine.start()) != nil { return }
         stop()
         onEngineStopped?()
+    }
+
+    private static func outputIsPersonal() -> Bool {
+        let personal: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE]
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains { personal.contains($0.portType) }
     }
 }
 
