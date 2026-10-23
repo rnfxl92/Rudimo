@@ -121,7 +121,9 @@ struct LibraryView: View {
 
     private var routineSection: some View {
         Section {
-            ForEach(library.allRoutines) { routine in
+            // ForEach's id becomes the row's selection value (it wins over `.tag`), so key it by the
+            // prefixed selection key that tells a routine apart from a rudiment.
+            ForEach(library.allRoutines, id: \.selectionKey) { routine in
                 HStack {
                     Image(systemName: "list.bullet.rectangle")
                         .foregroundStyle(.tint)
@@ -133,7 +135,6 @@ struct LibraryView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .tag(Optional(routine.selectionKey))
                 .contextMenu {
                     if !routine.isBuiltIn {
                         Button { sheet = .routineEditor(routine) } label: { Label(String(localized: "편집"), systemImage: "pencil") }
