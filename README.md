@@ -53,6 +53,23 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
 지원 페이지와 개인정보처리방침은 공개 저장소 [rnfxl92/rudiment-site](https://github.com/rnfxl92/rudiment-site)의 GitHub Pages(https://rnfxl92.github.io/rudiment-site/)에 있어요. 앱의 데이터 처리 방식이 바뀌면 그 페이지도 함께 고쳐야 해요.
 
+### 스크린샷
+
+`Scripts/screenshots/capture.py`가 시뮬레이터에서 한 기기 · 한 언어의 스크린샷 6장(챌린지 무대, 결과, 악보, 기록 추이, 라이브러리, 진행)을 찍어 `fastlane/screenshots/<언어>/`에 저장해요. 매번 같은 연습 기록(`demo_data.py`)과 기본 설정에서 시작하고, 챌린지는 자동으로 연주돼요. 피버 중 HUD 숫자가 굴러가지 않는 프레임을 골라 써요.
+
+```sh
+xcodebuild -project Rudiment.xcodeproj -scheme Rudiment -derivedDataPath DerivedData \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' build
+python3 Scripts/screenshots/capture.py --udid <iPhone 17 Pro Max UDID> --device iphone --lang ko
+python3 Scripts/screenshots/capture.py --udid <iPad Pro 13-inch UDID> --device ipad --lang ko
+```
+
+- 기기: iPhone은 6.9"(1320×2868, iPhone 17 Pro Max), iPad는 13"(2064×2752)여야 App Store 규격과 맞아요.
+- 필요한 것: [idb](https://fbidb.io), Pillow(`pip install pillow`).
+- `--lang`에는 `ko en ja zh-Hans zh-Hant es fr de pt-BR ru`를 쓸 수 있어요. 버튼은 String Catalog의 번역으로 찾아요.
+- Debug 빌드에만 있는 실행 인자를 써요. `-autoplayChallenges`는 챌린지를 자동으로 연주하고, `-screenshotRudiment <id>`는 그 루디먼트를 연 채로 시작해요.
+- 언어를 바꾸면 시뮬레이터를 재부팅해요(상태 표시줄 날짜도 그 언어로 나오게). 챌린지 무대와 결과 화면만 다시 찍으려면 `--only stage`를 붙이세요. HUD가 또렷한 프레임이 없으면 챌린지를 최대 네 번까지 다시 연주해요.
+
 ## 빌드
 
 `Rudiment.xcodeproj`를 열고 `Rudiment` 스킴을 실행하세요. 테스트는 `RudimentTests`에 있습니다.

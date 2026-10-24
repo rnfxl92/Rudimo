@@ -141,7 +141,13 @@ final class PracticeController {
     init(library: UserLibrary) {
         self.library = library
         self.settings = PracticeSettings.load()
-        let first = RudimentLibrary.all.first
+        #if DEBUG
+        // Store screenshots: `-screenshotRudiment builtin.flamacue` opens with that rudiment selected.
+        let start = UserDefaults.standard.string(forKey: "screenshotRudiment").flatMap { library.rudiment(id: $0) }
+        #else
+        let start: Rudiment? = nil
+        #endif
+        let first = start ?? RudimentLibrary.all.first
         self.selectedID = first?.id
         self.bpm = first.map { library.stats(for: $0.id).lastBPM ?? $0.defaultTempo } ?? 80
     }
@@ -373,12 +379,19 @@ final class PracticeController {
     func microphoneClusterGap() -> Double {
         // Calibration plays quarter-note clicks, not the selected rudiment.
         guard gameMode != .calibration else { return 0.45 * 60 / Double(Self.calibrationBPM) }
-        guard let rudiment = selectedRudiment, rudiment.strokes.count > 1 else { return 0.036 }
+        guard let spacing = shortestStrokeSpacing() else { return 0.036 }
+        return 0.45 * spacing
+    }
+
+    /// Shortest time in seconds between two strokes of the selected rudiment at this tempo, including
+    /// the gap from the last stroke round to the first (nil without at least two strokes).
+    private func shortestStrokeSpacing() -> Double? {
+        guard let rudiment = selectedRudiment, rudiment.strokes.count > 1 else { return nil }
         let ticks = rudiment.strokes.map(\.tick)
         var shortest = rudiment.totalTicks - ticks.last! + ticks.first!   // wrap-around gap
         for (a, b) in zip(ticks, ticks.dropFirst()) { shortest = min(shortest, b - a) }
         let secondsPerTick = 60 / (Double(bpm) * Double(Timing.ticksPerBeat))
-        return 0.45 * Double(max(1, shortest)) * secondsPerTick
+        return Double(max(1, shortest)) * secondsPerTick
     }
 
     private func handleMicrophone(_ events: MicrophoneEvents) {
@@ -689,6 +702,11 @@ final class PracticeController {
             let now = CACurrentMediaTime()
             let delay = session.input == .microphone ? Self.microphoneJudgeDelay : 0
             let offset = session.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
+            #if DEBUG
+            if Self.autoplaysChallenges, session.mode == .challenge {
+                autoplay(&session, upTo: engine.musicalSample(atHostSeconds: now - offset / 1000 - delay), hostTime: now)
+            }
+            #endif
             session.expire(before: engine.musicalSample(atHostSeconds: now - offset / 1000 - delay), hostTime: now)
             update(session)
             if snap.finished, !session.hasPendingNotes {
@@ -784,3 +802,28 @@ final class PracticeController {
         UIApplication.shared.isIdleTimerDisabled = isPlaying && settings.keepScreenOn
     }
 }
+
+#if DEBUG
+extension PracticeController {
+    /// Launch argument for store screenshots: challenges play themselves, so the stage, combo, fever
+    /// and result screens can be captured on a simulator.
+    static let autoplaysChallenges = ProcessInfo.processInfo.arguments.contains("-autoplayChallenges")
+
+    /// Hits every pending note that is due by `sample`. Most land within ±14 ms (Perfect); one in
+    /// thirteen is 45–48 ms off (Good, with FAST or SLOW; less on fast patterns), so the timing
+    /// analysis looks like a person's and the run still ranks S.
+    fileprivate func autoplay(_ session: inout GameSession, upTo sample: Double, hostTime: Double) {
+        let samplesPerMs = (engine?.sampleRate ?? 48_000) / 1000
+        // Fast patterns narrow the windows to the note spacing (also towards notes already judged);
+        // stay well inside the narrowest one.
+        let limitMs = 0.3 * (shortestStrokeSpacing() ?? .infinity) * 1000
+        for note in session.keeper.pending {
+            let n = (note.cycle * 31 + note.strokeIndex * 7) % 26
+            let offsetMs = min(max(n == 0 ? 48.0 : n == 13 ? -45.0 : Double(n % 13 - 6) * 2.3, -limitMs), limitMs)
+            let target = Double(note.time) + offsetMs * samplesPerMs
+            guard target <= sample else { continue }
+            session.hit(hand: note.hand, atSample: target, hostTime: hostTime)
+        }
+    }
+}
+#endif

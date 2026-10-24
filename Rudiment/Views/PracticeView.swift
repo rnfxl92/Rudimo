@@ -15,6 +15,10 @@ struct PracticeView: View {
     /// iPad mini or an unfolded phone the detail column is about as narrow as a phone screen.
     private var isRegular: Bool { horizontalSizeClass == .regular && width >= Self.wideLayoutWidth }
     static let wideLayoutWidth: CGFloat = 640
+    /// Tempo and quick options share a row only when each half still fits the five tempo buttons; next
+    /// to the sidebar on a portrait iPad (about 700 pt) they wrapped "TAP" and "+5" letter by letter.
+    private var panelsSideBySide: Bool { isRegular && width >= Self.sideBySidePanelsWidth }
+    static let sideBySidePanelsWidth: CGFloat = 860
     private var inChallenge: Bool { controller.gameMode == .challenge }
 
     var body: some View {
@@ -92,13 +96,17 @@ struct PracticeView: View {
             VStack(spacing: isRegular ? 24 : 16) {
                 header(rudiment)
                 notationCard(rudiment)
-                if isRegular {
+                if panelsSideBySide {
                     HStack(alignment: .top, spacing: 24) {
                         TempoPanel(large: true)
                             .frame(maxWidth: .infinity)
                         QuickOptionsPanel(showOptions: $showOptions)
                             .frame(maxWidth: .infinity)
                     }
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                } else if isRegular {
+                    TempoPanel(large: true)
+                    QuickOptionsPanel(showOptions: $showOptions)
                     ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
                 } else {
                     ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
@@ -251,6 +259,8 @@ struct TempoPanel: View {
                 } label: {
                     Text("TAP")
                         .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: large ? 52 : 44)
                 }
                 .buttonStyle(.bordered)
@@ -304,6 +314,8 @@ struct TempoPanel: View {
         } label: {
             Text(delta > 0 ? "+\(delta)" : "\(delta)")
                 .font(.headline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: large ? 52 : 44)
         }
         .buttonStyle(.bordered)
