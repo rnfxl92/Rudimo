@@ -203,6 +203,9 @@ struct SettingsView: View {
                     Section(String(localized: "정보")) {
                         NavigationLink(String(localized: "기호 설명")) { LegendView() }
                         NavigationLink(String(localized: "연습 기록")) { StatsContent() }
+                        // App Review requires the privacy policy to be reachable inside the app too.
+                        Link(String(localized: "개인정보처리방침"), destination: AppLinks.privacyPolicy)
+                        Link(String(localized: "지원"), destination: AppLinks.support)
                         LabeledContent(String(localized: "버전"), value: Bundle.main.appVersion)
                     }
                 }
@@ -275,6 +278,12 @@ extension Bundle {
         let build = infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "\(version) (\(build))"
     }
+}
+
+/// Pages hosted from the public rudiment-site repository; the same URLs are in the App Store metadata.
+enum AppLinks {
+    static let support = URL(string: "https://rnfxl92.github.io/rudiment-site/")!
+    static let privacyPolicy = URL(string: "https://rnfxl92.github.io/rudiment-site/privacy.html")!
 }
 
 // MARK: - Legend

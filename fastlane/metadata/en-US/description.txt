@@ -9,8 +9,10 @@ Practice
 • Routines: chain rudiments with set repetitions and tempos
 
 Challenges
+• A rhythm-game stage that starts with a countdown and GO!
 • Play on-screen pads (timing and sticking scored) or a real practice pad via the microphone
-• Perfect/Good/OK judging, combos, 1–3 stars and a speed ladder
+• Perfect/Good/OK judging with FAST/SLOW, combo multipliers up to ×4 and Fever
+• S–D ranks, up to 3 stars and a speed ladder
 • Timing analysis: early/late spread, per-hand offset and your weakest note
 
 Motivation

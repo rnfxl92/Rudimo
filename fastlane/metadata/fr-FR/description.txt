@@ -9,8 +9,10 @@ Entraînement
 • Routines : enchaînez des rudiments avec répétitions et tempos définis
 
 Défis
+• Une scène de jeu de rythme qui démarre par un décompte et GO!
 • Jouez sur les pads à l’écran (timing et doigté notés) ou sur un vrai pad grâce au micro
-• Évaluation Perfect/Good/OK, combos, 1 à 3 étoiles et échelle de vitesse
+• Évaluation Perfect/Good/OK avec FAST/SLOW, multiplicateur de combo jusqu’à ×4 et mode Fièvre
+• Rangs de S à D, jusqu’à 3 étoiles et échelle de vitesse
 • Analyse du timing : avance/retard, écart par main et votre note la plus faible
 
 Motivation

@@ -1,3 +1,4 @@
+import os
 import XCTest
 #if canImport(Rudiment)
 @testable import Rudiment
@@ -495,13 +496,14 @@ final class ReviewRegressionTests: XCTestCase {
         // container forever. Decode off the main thread so a regression fails instead of hanging.
         let json = #"{"random":{"categories":[1,"rolls",null,{"x":1}]}}"#
         let done = expectation(description: "decoded")
-        var categories: Set<RudimentCategory>?
+        let categories = OSAllocatedUnfairLock<Set<RudimentCategory>?>(initialState: nil)
         DispatchQueue.global().async {
-            categories = (try? JSONDecoder().decode(PracticeSettings.self, from: Data(json.utf8)))?.random.categories
+            let decoded = (try? JSONDecoder().decode(PracticeSettings.self, from: Data(json.utf8)))?.random.categories
+            categories.withLock { $0 = decoded }
             done.fulfill()
         }
         wait(for: [done], timeout: 2)
-        XCTAssertEqual(categories, [.rolls])
+        XCTAssertEqual(categories.withLock { $0 }, [.rolls])
     }
 }
 

@@ -9,8 +9,10 @@ Prática
 • Rotinas: encadeie rudimentos com repetições e andamentos definidos
 
 Desafios
+• Um palco de jogo de ritmo que começa com contagem regressiva e GO!
 • Toque nos pads da tela (timing e sticking avaliados) ou num pad real pelo microfone
-• Avaliação Perfect/Good/OK, combos, 1 a 3 estrelas e escada de velocidade
+• Avaliação Perfect/Good/OK com FAST/SLOW, multiplicador de combo até ×4 e modo Febre
+• Classificação de S a D, até 3 estrelas e escada de velocidade
 • Análise de timing: adiantado/atrasado, desvio por mão e sua nota mais fraca
 
 Motivação

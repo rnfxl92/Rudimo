@@ -1,4 +1,4 @@
-// swift-tools-version:5.9
+// swift-tools-version:6.0
 import PackageDescription
 
 // The audio engine runs on the real-time render thread, which must not allocate. Unoptimized Swift
