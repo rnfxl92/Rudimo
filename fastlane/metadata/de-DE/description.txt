@@ -9,8 +9,10 @@ Rudiment ist eine Übungs-App für Schlagzeuger. Arbeite die 40 PAS Internationa
 • Routinen: Rudiments mit festen Wiederholungen und Tempi verketten
 
 Herausforderungen
+• Eine Rhythmusspiel-Bühne, die mit Countdown und GO! startet
 • Spiele auf Bildschirm-Pads (Timing und Handsatz bewertet) oder per Mikrofon auf einem echten Übungspad
-• Bewertung Perfect/Good/OK, Combos, 1–3 Sterne und eine Tempoleiter
+• Bewertung Perfect/Good/OK mit FAST/SLOW, Combo-Multiplikator bis ×4 und Fieber-Modus
+• Ränge S bis D, bis zu 3 Sterne und eine Tempoleiter
 • Timing-Analyse: früh/spät, Abweichung pro Hand und deine schwächste Note
 
 Motivation

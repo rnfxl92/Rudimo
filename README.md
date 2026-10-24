@@ -15,13 +15,15 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
   - 랜덤 루디먼트: 분류 선택, N회마다 변경, 다음 루디먼트 미리 표시
   - 카운트인, 8분음표 서브디비전 클릭, 첫 박 악센트
 - **반주 그루브**: 록 · 펑크 · 셔플 · 힙합 · 마칭. 킥 · 하이햇 · 클랩 · 베이스를 합성해 템포에 맞춰 재생
-- **챌린지 (리듬 게임)**: 32박 동안 화면 패드(왼쪽 L, 오른쪽 R)나 iPad 키보드 F/J로 따라 치면 판정해요
-  - 판정: Perfect / Good / OK / 손 틀림 / Miss, 콤보와 점수
-  - 루디먼트별 별 1–3개
+- **챌린지 (리듬 게임)**: 32박 이상(패턴을 합쳐서 32박이 될 때까지, 최소 2번 반복) 화면 패드(왼쪽 L, 오른쪽 R)나 iPad 키보드 F/J로 따라 치면 판정해요
+  - 전용 무대: 위에 HUD, 가운데 큰 노트 하이웨이, 레인 바로 아래 패드(낮은 화면에서는 옆). 카운트인(최소 4박)을 숫자로 센 뒤 GO!
+  - 판정: Perfect / Good / OK / 손 틀림 / Miss, Good · OK에는 FAST / SLOW 표시, 화면 패드 입력은 판정마다 햅틱
+  - 콤보 10개마다 점수 배수가 올라 최대 ×4, ×4에서는 피버
+  - 결과 화면: 정확도로 매기는 S–D 등급, 점수 카운트업, 루디먼트별 별 0–3개(정확도 65% · 85% · 95%)
   - 스피드 사다리: 정확도 90% 이상이면 +5 BPM 단계가 열림
   - 입력 지연 자동 보정
   - 마이크 판정: 실제 연습 패드 타격을 감지해 타이밍을 채점(손 구분 없음, 에코 제거 지원)
-- **표기**: 스티킹 · 표준 악보(스네어 오선, 빔 · 잇단음 · 꾸밈음) · 노트 하이웨이(R/L 두 줄로 노트가 내려오는 리듬게임 화면)
+- **표기**: 스티킹 · 표준 악보(스네어 오선, 빔 · 잇단음 · 꾸밈음) · 노트 하이웨이(R/L 두 줄로 노트가 내려오는 리듬게임 화면, 노트 속도 느리게 / 보통 / 빠르게)
 - **타이밍 분석**: 챌린지마다 빠름/늦음 분포, 손별 오차, 약한 음, 루디먼트별 기록 추이 그래프
 - **연습 알림**: 매일 정한 시간에 오늘의 챌린지와 연속 기록 알림(이미 연습한 날은 생략)
 - **갭 클릭**: 정해진 반복 동안 메트로놈·반주(선택적으로 가이드 소리까지)를 꺼서 혼자 템포를 유지하는 연습
@@ -47,7 +49,9 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
 ## 출시 자료
 
-`fastlane/metadata/`에 10개 언어의 App Store 이름 · 부제 · 키워드 · 설명이 있고, `fastlane/PRIVACY.md`에 개인정보 항목 답변이 있어요.
+`fastlane/metadata/`에 10개 언어의 App Store 이름 · 부제 · 키워드 · 설명 · 지원 URL · 개인정보처리방침 URL이 있고, `fastlane/metadata/review_information/notes.txt`에 심사 메모(마이크 · 백그라운드 오디오 확인 방법)가 있어요. `fastlane/PRIVACY.md`에는 App Store Connect 개인정보 항목 답변이 있어요.
+
+지원 페이지와 개인정보처리방침은 공개 저장소 [rnfxl92/rudiment-site](https://github.com/rnfxl92/rudiment-site)의 GitHub Pages(https://rnfxl92.github.io/rudiment-site/)에 있어요. 앱의 데이터 처리 방식이 바뀌면 그 페이지도 함께 고쳐야 해요.
 
 ## 빌드
 
@@ -73,8 +77,12 @@ Rudiment/
   Model/PracticeSettings.swift   연습 설정(UserDefaults)
   Model/UserLibrary.swift        사용자 루디먼트 · 기록(JSON, Application Support)
   Model/PracticeController.swift UI ↔ 오디오 엔진 연결
+  Model/PracticeSegments.swift   연습 시간 집계(루디먼트 · 템포 구간별)
   Model/RudimentEditorModel.swift 에디터 그리드 모델
   Model/ScoreKeeper.swift        챌린지 판정 · 점수
+  Model/GameSession.swift        챌린지 · 지연 보정 한 판의 진행(HUD · 결과), 오디오 · 화면과 분리
+  Model/TimingAnalysis.swift     챌린지 타이밍 분석
+  Model/PracticeReminder.swift   연습 알림(로컬 알림)
   Model/Routine.swift            루틴 모델과 내장 루틴
   Model/Progress.swift           XP · 레벨 · 배지 · 오늘의 챌린지
   Views/                         SwiftUI 화면

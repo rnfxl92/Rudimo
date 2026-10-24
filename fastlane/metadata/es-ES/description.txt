@@ -9,8 +9,10 @@ Práctica
 • Rutinas: encadena rudimentos con repeticiones y tempos fijos
 
 Retos
+• Un escenario de juego de ritmo que empieza con una cuenta atrás y GO!
 • Toca en pads en pantalla (se puntúan ritmo y sticking) o en un pad real con el micrófono
-• Evaluación Perfect/Good/OK, combos, de 1 a 3 estrellas y escalera de velocidad
+• Evaluación Perfect/Good/OK con FAST/SLOW, multiplicador de combo hasta ×4 y modo Fiebre
+• Rangos de S a D, hasta 3 estrellas y escalera de velocidad
 • Análisis de ritmo: adelantos y retrasos, desviación por mano y tu nota más débil
 
 Motivación
