@@ -7,7 +7,8 @@ import RudimentAudio
 /// Two drum pads (L | R). Touches are captured in UIKit to get exact, multi-touch timestamps.
 struct TapPads: View {
     @Environment(PracticeController.self) private var controller
-    var height: CGFloat = 180
+    /// nil fills the height offered.
+    var height: CGFloat? = 180
 
     var body: some View {
         ZStack {
@@ -20,6 +21,7 @@ struct TapPads: View {
             }
         }
         .frame(height: height)
+        .frame(maxHeight: height == nil ? .infinity : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "드럼 패드. 왼쪽 절반은 왼손, 오른쪽 절반은 오른손"))
         .accessibilityAddTraits(.allowsDirectInteraction)
@@ -146,19 +148,23 @@ struct KeyboardPads: UIViewRepresentable {
 /// Shown instead of the tap pads when the microphone judges the hits.
 struct MicrophoneListenView: View {
     @Environment(PracticeController.self) private var controller
-    var height: CGFloat = 180
+    /// nil fills the height offered.
+    var height: CGFloat? = 180
     @State private var pulse = false
+
+    /// Under ~170 pt the full panel doesn't fit: a smaller icon and no caption.
+    private var small: Bool { (height ?? .infinity) < 170 }
 
     var body: some View {
         let level = controller.micLevel
-        VStack(spacing: 14) {
+        VStack(spacing: small ? 8 : 14) {
             ZStack {
                 Circle()
                     .fill(Color.accentColor.opacity(pulse ? 0.45 : 0.12))
-                    .frame(width: 96, height: 96)
+                    .frame(width: small ? 52 : 96, height: small ? 52 : 96)
                     .scaleEffect(pulse ? 1.12 : 1)
                 Image(systemName: "mic.fill")
-                    .font(.system(size: 38, weight: .semibold))
+                    .font(.system(size: small ? 22 : 38, weight: .semibold))
                     .foregroundStyle(.tint)
             }
             GeometryReader { geo in
@@ -170,12 +176,14 @@ struct MicrophoneListenView: View {
                 }
             }
             .frame(height: 8)
-            Text(String(localized: "연습 패드를 치세요 · 손 구분 없이 타이밍만 채점해요"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if !small {
+                Text(String(localized: "연습 패드를 치세요 · 손 구분 없이 타이밍만 채점해요"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: height)
+        .padding(small ? 10 : 16)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height ?? .infinity)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 24))
         .onChange(of: controller.hud.micHits) {
             pulse = true
@@ -196,7 +204,7 @@ struct MicrophoneListenView: View {
 /// Tap pads or the microphone view, depending on the running game's input.
 struct ChallengeInputView: View {
     @Environment(PracticeController.self) private var controller
-    var height: CGFloat
+    var height: CGFloat?
 
     var body: some View {
         if controller.hud.input == .microphone {
@@ -213,44 +221,111 @@ struct GameHUDView: View {
     @Environment(PracticeController.self) private var controller
     let rudiment: Rudiment
     var large = false
+    /// One slim row for screens without height to spare (a landscape phone).
+    var slim = false
 
     var body: some View {
         let hud = controller.hud
         let total = rudiment.strokes.count * controller.challengeCycles(for: rudiment)
         VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(hud.score)")
-                        .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
+                        .font(.system(size: slim ? 22 : (large ? 40 : 30), weight: .heavy, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(value: Double(hud.score)))
-                    Text(String(localized: "점수")).font(.caption2).foregroundStyle(.secondary)
+                    if !slim {
+                        Text(String(localized: "점수")).font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 JudgmentFlash(judgment: hud.lastJudgment, serial: hud.judgmentSerial, large: large)
                 Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(hud.combo)")
-                        .font(.system(size: large ? 40 : 30, weight: .heavy, design: .rounded).monospacedDigit())
-                        .foregroundStyle(hud.combo >= 10 ? Color.orange : Color.primary)
-                    Text(String(localized: "콤보")).font(.caption2).foregroundStyle(.secondary)
-                }
+                ComboCounter(combo: hud.combo, multiplier: hud.multiplier, fever: hud.isFever, large: large, slim: slim)
             }
             ProgressView(value: Double(min(hud.judged, total)), total: Double(max(total, 1)))
-                .tint(.accentColor)
-            HStack {
-                Text(String(localized: "정확도 \(percentText(hud.accuracy))"))
-                if hud.input == .microphone {
-                    Label(String(localized: "마이크 · 손 구분 없음"), systemImage: "mic.fill")
+                .tint(hud.isFever ? .orange : .accentColor)
+            if !slim {
+                HStack {
+                    Text(String(localized: "정확도 \(percentText(hud.accuracy))"))
+                    if hud.input == .microphone {
+                        Label(String(localized: "마이크 · 손 구분 없음"), systemImage: "mic.fill")
+                    }
+                    Spacer()
+                    StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
                 }
-                Spacer()
-                StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
         }
-        .padding(large ? 20 : 14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, large ? 20 : 14)
+        .padding(.vertical, slim ? 6 : (large ? 20 : 14))
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(.background.secondary)
+                .overlay {
+                    if hud.isFever {
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(LinearGradient(colors: [.orange.opacity(0.18), .red.opacity(0.10)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                    }
+                }
+        }
         .animation(.snappy, value: hud.score)
+        .animation(.easeInOut(duration: 0.3), value: hud.isFever)
+    }
+}
+
+/// Combo count with its score multiplier; at the top multiplier it turns into "FEVER".
+private struct ComboCounter: View {
+    let combo: Int
+    let multiplier: Int
+    let fever: Bool
+    var large: Bool
+    var slim = false
+    @State private var bump = 1.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if multiplier > 1 {
+                    Text(verbatim: "x\(multiplier)")
+                        .font(.system(size: large ? 18 : 14, weight: .black, design: .rounded))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(fever ? Color.orange : Color.accentColor, in: Capsule())
+                        .foregroundStyle(.white)
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                }
+                Text("\(combo)")
+                    .font(.system(size: slim ? 22 : (large ? 40 : 30), weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(fever ? AnyShapeStyle(LinearGradient(colors: [.orange, .red], startPoint: .top,
+                                                                           endPoint: .bottom))
+                                     : AnyShapeStyle(combo >= 10 ? Color.orange : Color.primary))
+                    .contentTransition(.numericText(value: Double(combo)))
+                    .scaleEffect(bump)
+            }
+            if !slim || fever {
+                comboCaption
+            }
+        }
+        .animation(.snappy, value: multiplier)
+        .onChange(of: multiplier) { old, new in
+            // A new multiplier step gets a pop.
+            guard new > old, !reduceMotion else { return }
+            bump = 1.35
+            withAnimation(.spring(duration: 0.35, bounce: 0.5)) { bump = 1 }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var comboCaption: some View {
+        HStack(spacing: 3) {
+            if fever { Image(systemName: "flame.fill").foregroundStyle(.orange) }
+            Text(fever ? String(localized: "피버") : String(localized: "콤보"))
+        }
+        .font(.caption2.weight(fever ? .bold : .regular))
+        .foregroundStyle(fever ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -266,7 +341,7 @@ private struct JudgmentFlash: View {
             if let judgment {
                 Text(judgment.grade.title)
                     .font(.system(size: large ? 30 : 22, weight: .black, design: .rounded))
-                    .foregroundStyle(color(judgment.grade))
+                    .foregroundStyle(judgment.grade.color)
                 if let offset = judgment.offsetMs, judgment.grade != .perfect {
                     Text(offset < 0 ? String(localized: "빠름 \(Int(-offset))ms") : String(localized: "느림 \(Int(offset))ms"))
                         .font(.caption2.monospacedDigit())
@@ -281,16 +356,6 @@ private struct JudgmentFlash: View {
             guard !reduceMotion else { return }
             scale = 1.25
             withAnimation(.spring(duration: 0.25)) { scale = 1 }
-        }
-    }
-
-    private func color(_ grade: Grade) -> Color {
-        switch grade {
-        case .perfect: .green
-        case .good: .teal
-        case .ok: .yellow
-        case .wrongHand: .purple
-        case .miss: .red
         }
     }
 }
@@ -320,15 +385,29 @@ struct ChallengeResultView: View {
     @Environment(\.dismiss) private var dismiss
     let outcome: ChallengeOutcome
     @State private var revealedStars = 0
+    @State private var showRank = false
+    @State private var shownScore = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    StarsView(stars: revealedStars, size: 44)
-                        .padding(.top, 12)
+                    Text(verbatim: outcome.rank.rawValue)
+                        .font(.system(size: 110, weight: .black, design: .rounded))
+                        .foregroundStyle(outcome.rank.gradient)
+                        .shadow(color: outcome.rank.color.opacity(0.35), radius: 16)
+                        .scaleEffect(showRank ? 1 : (reduceMotion ? 1 : 2.2))
+                        .opacity(showRank ? 1 : 0)
+                        .padding(.top, 8)
+                        .accessibilityLabel(String(localized: "등급 \(outcome.rank.rawValue)"))
+                    StarsView(stars: revealedStars, size: 36)
                     Text(headline)
                         .font(.title2.bold())
+                    Text("\(shownScore)")
+                        .font(.system(size: 44, weight: .heavy, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(shownScore)))
+                        .accessibilityLabel(String(localized: "점수 \(outcome.score)"))
                     HStack(spacing: 8) {
                         if outcome.newBestScore { badge(String(localized: "최고 점수!"), color: .orange) }
                         if outcome.newBestStars { badge(String(localized: "별 기록 갱신"), color: .yellow) }
@@ -338,7 +417,6 @@ struct ChallengeResultView: View {
 
                     Grid(horizontalSpacing: 24, verticalSpacing: 10) {
                         GridRow {
-                            metric(String(localized: "점수"), "\(outcome.score)")
                             metric(String(localized: "정확도"), "\(Int((outcome.accuracy * 100).rounded()))%")
                             metric(String(localized: "최대 콤보"), "\(outcome.maxCombo)")
                         }
@@ -404,6 +482,13 @@ struct ChallengeResultView: View {
             }
         }
         .task {
+            // The rank slams in, the score counts up, then the stars pop one by one.
+            withAnimation(.spring(duration: 0.45, bounce: 0.45)) { showRank = true }
+            let steps = 24
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 30))
+                withAnimation(.snappy(duration: 0.1)) { shownScore = outcome.score * step / steps }
+            }
             for star in 0..<outcome.stars {
                 try? await Task.sleep(for: .milliseconds(250))
                 withAnimation(.spring(duration: 0.35, bounce: 0.5)) { revealedStars = star + 1 }
@@ -519,6 +604,25 @@ struct CalibrationView: View {
         .onDisappear {
             controller.cancelPendingStart()
             if controller.gameMode == .calibration { controller.stop() }
+        }
+    }
+}
+
+extension ChallengeRank {
+    var color: Color {
+        switch self {
+        case .s: .orange
+        case .a: .green
+        case .b: .teal
+        case .c: .blue
+        case .d: .gray
+        }
+    }
+
+    var gradient: LinearGradient {
+        switch self {
+        case .s: LinearGradient(colors: [.yellow, .orange, .red], startPoint: .top, endPoint: .bottom)
+        default: LinearGradient(colors: [color.opacity(0.8), color], startPoint: .top, endPoint: .bottom)
         }
     }
 }

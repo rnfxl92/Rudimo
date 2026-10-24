@@ -11,22 +11,6 @@ enum GameMode: Equatable {
     case calibration
 }
 
-/// Live numbers shown while a challenge runs.
-struct GameHUD: Equatable {
-    var score = 0
-    var combo = 0
-    var accuracy = 0.0
-    var judged = 0
-    var lastJudgment: Judgment?
-    /// Increments with every judgment so the UI can re-trigger its flash animation.
-    var judgmentSerial = 0
-    var calibrationTaps = 0
-    /// Input used by the running game.
-    var input: ChallengeInput = .touch
-    /// Increments with every hit the microphone detects.
-    var micHits = 0
-}
-
 /// Main-thread state for the practice screen. Bridges SwiftUI and the audio engine.
 @MainActor
 @Observable
@@ -119,13 +103,19 @@ final class PracticeController {
     static let ladderStep = 5
     static let microphoneJudgeDelay = 0.3
 
-    @ObservationIgnored private var scoreKeeper: ScoreKeeper?
+    /// The running challenge or calibration.
+    @ObservationIgnored private var game: GameSession?
+    /// Judgments of the last moment, for the stage's hit effects (read every frame, so not observed).
+    var recentJudgments: [JudgmentEvent] { game?.recentJudgments ?? [] }
+    /// Grades of the notes judged so far in the running challenge (read every frame, so not observed).
+    var judgedNotes: [NoteKey: Grade] { game?.judgedNotes ?? [:] }
+    /// Host time of the latest pad tap per hand, for the stage's lane flash.
+    @ObservationIgnored private(set) var lastPadTap: [Hand: Double] = [:]
     @ObservationIgnored private var lastMicLevelUpdate: CFTimeInterval = 0
     /// Microphone configuration of the running game; nil for touch input and plain practice.
     @ObservationIgnored private var gameMicrophone: MicrophoneOptions?
     /// Identifies a game start waiting for microphone permission; cleared by `stop()`.
     @ObservationIgnored private var pendingStart: UUID?
-    @ObservationIgnored private var challengeRudimentID: String?
 
     @ObservationIgnored private var engine: PracticeEngine?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -201,6 +191,8 @@ final class PracticeController {
     /// `tick` is relative to the start of the current cycle and negative during the count-in.
     /// One cycle as the highway should draw it.
     struct CyclePreview {
+        /// The sequencer's cycle number, matching `ExpectedNote.cycle`.
+        var cycle = 0
         var rudiment: Rudiment
         var flipped: Bool
         var isGap: Bool
@@ -213,6 +205,8 @@ final class PracticeController {
         /// (routine, challenge) ends. Random mode can't be predicted and repeats the current rudiment.
         var cycles: [CyclePreview]
         var isGap: Bool
+        /// Tempo of the bar being heard (differs from `bpm` during ramps and right after a change).
+        var bpm: Double
     }
 
     func livePlayhead(lookaheadCycles: Int = 4) -> LivePlayhead? {
@@ -221,7 +215,7 @@ final class PracticeController {
         guard snap.run == currentRun, let bar = snap.bar else { return nil }
         let tick = bar.isCountIn ? snap.tick - Double(bar.ticks) : snap.tick
         return LivePlayhead(tick: tick, cycles: upcomingCycles(after: snap, bar: bar, count: lookaheadCycles),
-                            isGap: !bar.isCountIn && bar.isGap)
+                            isGap: !bar.isCountIn && bar.isGap, bpm: bar.bpm)
     }
 
     /// The cycles the highway draws from `bar` on. The sequencer predicts them with its own rules;
@@ -248,7 +242,7 @@ final class PracticeController {
             let id = ids.indices.contains(cycle.patternIndex) ? ids[cycle.patternIndex] : nil
             // Calibration clicks aren't a library rudiment; the preview keeps showing the selection.
             guard let rudiment = id.flatMap(library.rudiment(id:)) ?? selectedRudiment else { break }
-            result.append(CyclePreview(rudiment: rudiment, flipped: cycle.flipped, isGap: cycle.isGap))
+            result.append(CyclePreview(cycle: cycle.cycle, rudiment: rudiment, flipped: cycle.flipped, isGap: cycle.isGap))
         }
         previewCache = (key, result)
         return result
@@ -301,7 +295,6 @@ final class PracticeController {
         stop()
         if let bpm { self.bpm = bpm }
         challengeResult = nil
-        challengeRudimentID = selectedID
         beginGame(.challenge)
     }
 
@@ -343,22 +336,10 @@ final class PracticeController {
         let microphone = input == .microphone ? MicrophoneOptions(echoCancellation: settings.micEchoCancellation) : nil
         let engine = makeEngineIfNeeded(microphone: microphone)
         gameMicrophone = microphone
-        var keeper = ScoreKeeper(sampleRate: engine.sampleRate)
-        if mode == .calibration {
-            keeper.checkHands = false
-            keeper.windows.ok = 0.3
-            keeper.limitsReachToNeighbors = false
-        }
-        if input == .microphone {
-            // The microphone can't tell hands apart and also hears the room.
-            keeper.checkHands = false
-            keeper.penalizeStrays = false
-            // Fast flams arrive as two hits (grace + stroke) once the cluster window gets short.
-            keeper.acceptsGraceHits = true
-        }
-        scoreKeeper = keeper
-        hud = GameHUD()
-        hud.input = input
+        let session = GameSession(mode: mode, input: input, sampleRate: engine.sampleRate,
+                                  rudiment: mode == .challenge ? selectedRudiment : nil, bpm: bpm)
+        game = session
+        hud = session.hud
         micLevel = 0
         gameMode = mode
         play()
@@ -382,6 +363,7 @@ final class PracticeController {
     /// A pad tap. `timestamp` uses the host clock (`UITouch.timestamp` / `CACurrentMediaTime`).
     func padTap(_ hand: Hand, timestamp: TimeInterval = CACurrentMediaTime()) {
         padHits[hand, default: 0] += 1
+        lastPadTap[hand] = timestamp
         guard hud.input == .touch else { return }
         judgeHit(hand: hand, hostSeconds: timestamp - settings.inputOffsetMs / 1000)
     }
@@ -408,70 +390,50 @@ final class PracticeController {
             if events.level != micLevel { micLevel = events.level }
         }
         for host in events.hitHostTimes {
-            hud.micHits += 1
             judgeHit(hand: nil, hostSeconds: host - settings.micOffsetMs / 1000)
         }
     }
 
     private func judgeHit(hand: Hand?, hostSeconds: Double) {
-        guard let engine, isPlaying, gameMode != nil, var keeper = scoreKeeper else { return }
-        keeper.add(currentExpected(from: engine))
-        let judgment = keeper.tap(hand: hand, at: engine.musicalSample(atHostSeconds: hostSeconds))
-        scoreKeeper = keeper
-        updateHUD(with: judgment)
+        guard let engine, isPlaying, var session = game else { return }
+        session.add(currentExpected(from: engine))
+        session.hit(hand: hand, atSample: engine.musicalSample(atHostSeconds: hostSeconds), hostTime: CACurrentMediaTime())
+        update(session)
     }
 
-    private func updateHUD(with judgment: Judgment?) {
-        guard let keeper = scoreKeeper else { return }
-        var next = hud
-        next.score = keeper.score
-        next.combo = keeper.combo
-        next.accuracy = keeper.accuracy
-        next.judged = keeper.judged
-        next.calibrationTaps = keeper.offsetsMs.count
-        if let judgment {
-            next.lastJudgment = judgment
-            next.judgmentSerial += 1
-        }
-        // Called on every poll during a challenge: only an actual change may invalidate the views.
-        if next != hud { hud = next }
+    /// Stores the session and publishes its HUD when it changed.
+    private func update(_ session: GameSession) {
+        game = session
+        if session.hud != hud { hud = session.hud }
     }
 
     private func finishGame() {
-        guard let mode = gameMode, var keeper = scoreKeeper else { return }
+        guard var session = game else { return }
         if let engine {
-            keeper.add(currentExpected(from: engine))
+            session.add(currentExpected(from: engine))
         }
-        _ = keeper.expire(before: .infinity)
-        let rudimentID = challengeRudimentID
-        let heardBPM = bpm
-        let input = hud.input
+        let result = session.result(minimumCalibrationTaps: Self.calibrationClicks / 2)
+        let input = session.input
         stop()
-        switch mode {
-        case .challenge:
-            var outcome = ChallengeOutcome(bpm: heardBPM, accuracy: keeper.accuracy, stars: keeper.stars,
-                                           score: keeper.score, maxCombo: keeper.maxCombo, counts: keeper.counts)
-            outcome.analysis = TimingAnalysis(taps: keeper.taps,
-                                              strokeCount: rudimentID.flatMap { library.rudiment(id: $0) }?.strokes.count ?? 0)
-            outcome.microphone = input == .microphone
-            outcome.rudimentID = rudimentID
-            if let rudimentID {
+        switch result {
+        case .challenge(var outcome):
+            if let rudimentID = outcome.rudimentID {
                 library.recordChallenge(rudimentID: rudimentID, outcome: &outcome, microphone: input == .microphone)
             }
             challengeResult = outcome
-        case .calibration:
-            if keeper.offsetsMs.count >= Self.calibrationClicks / 2, let median = keeper.medianOffsetMs {
-                if input == .microphone {
-                    let offset = min(300, max(-200, (settings.micOffsetMs + median).rounded()))
-                    settings.micOffsetMs = offset
-                    calibrationResult = .some(offset)
-                    return
-                }
+        case .calibration(let median):
+            guard let median else {
+                calibrationResult = .some(nil)
+                return
+            }
+            if input == .microphone {
+                let offset = min(300, max(-200, (settings.micOffsetMs + median).rounded()))
+                settings.micOffsetMs = offset
+                calibrationResult = .some(offset)
+            } else {
                 let offset = min(300, max(-200, (settings.inputOffsetMs + median).rounded()))
                 settings.inputOffsetMs = offset
                 calibrationResult = .some(offset)
-            } else {
-                calibrationResult = .some(nil)
             }
         }
     }
@@ -499,7 +461,7 @@ final class PracticeController {
             currentRun = try engine.start()
         } catch {
             gameMode = nil
-            scoreKeeper = nil
+            game = nil
             if gameMicrophone != nil || engine.microphone != nil {
                 // Don't keep a recording-configured engine around for plain practice.
                 gameMicrophone = nil
@@ -525,7 +487,8 @@ final class PracticeController {
 
     func stop() {
         gameMode = nil
-        scoreKeeper = nil
+        game = nil
+        lastPadTap = [:]
         gameMicrophone = nil
         pendingStart = nil
         if let engine, engine.microphone != nil {
@@ -719,19 +682,16 @@ final class PracticeController {
         // Until the audio thread has picked up this run's start, its state still describes the last run.
         guard snap.run == currentRun else { return }
         resolveIDs(&snap)
-        if gameMode != nil, var keeper = scoreKeeper {
-            keeper.add(currentExpected(from: engine))
+        if var session = game {
+            session.add(currentExpected(from: engine))
             // Expire in the same (offset-compensated) time base that taps are judged in.
             // Microphone hits arrive one input buffer (plus detection window) late; wait for them.
-            let delay = hud.input == .microphone ? Self.microphoneJudgeDelay : 0
-            let offset = hud.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
-            let compensated = engine.musicalSample(atHostSeconds: CACurrentMediaTime() - offset / 1000 - delay)
-            let missed = keeper.expire(before: compensated)
-            scoreKeeper = keeper
-            if gameMode == .challenge {
-                updateHUD(with: missed.last)
-            }
-            if snap.finished, keeper.pending.isEmpty {
+            let now = CACurrentMediaTime()
+            let delay = session.input == .microphone ? Self.microphoneJudgeDelay : 0
+            let offset = session.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
+            session.expire(before: engine.musicalSample(atHostSeconds: now - offset / 1000 - delay), hostTime: now)
+            update(session)
+            if snap.finished, !session.hasPendingNotes {
                 finishGame()
                 return
             }

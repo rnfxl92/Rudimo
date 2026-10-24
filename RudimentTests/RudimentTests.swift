@@ -1335,7 +1335,7 @@ final class PreviewAndControllerLogicTests: XCTestCase {
         let played = byStart.values.sorted { $0.startSample < $1.startSample }
             .filter { $0.startSample >= heard.startSample && !$0.isCountIn }
         let actual = played.prefix(preview.count).map {
-            UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap)
+            UpcomingCycle(cycle: $0.cycle, generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap)
         }
         XCTAssertGreaterThanOrEqual(preview.count, minimum, file: file, line: line)
         XCTAssertEqual(preview, Array(actual), file: file, line: line)
@@ -1410,7 +1410,7 @@ final class PreviewAndControllerLogicTests: XCTestCase {
         for bar in [heard] + snap.upcomingBars + bars(&core, seconds: 10) { byStart[bar.startSample] = bar }
         let actual = byStart.values.sorted { $0.startSample < $1.startSample }
             .filter { $0.startSample >= heard.startSample }.prefix(preview.count)
-            .map { UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap) }
+            .map { UpcomingCycle(cycle: $0.cycle, generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap) }
         XCTAssertEqual(preview.count, 6)
         XCTAssertEqual(preview, Array(actual))
         XCTAssertEqual(preview.last?.generation, 1)
@@ -1569,5 +1569,129 @@ final class PreviewAndControllerLogicTests: XCTestCase {
         changed.retryLoadIfBlocked()
         XCTAssertTrue(changed.savesBlocked)
         XCTAssertTrue(changed.showsUnreadableDataWarning)
+    }
+}
+
+final class GameSessionTests: XCTestCase {
+    private func note(_ seconds: Double, _ hand: Hand, cycle: Int = 0, stroke: Int = 0) -> ExpectedNote {
+        ExpectedNote(time: Int64(seconds * 1000), hand: hand, accent: false, strokeIndex: stroke, cycle: cycle)
+    }
+
+    private func session(_ mode: GameMode = .challenge, input: ChallengeInput = .touch) -> GameSession {
+        GameSession(mode: mode, input: input, sampleRate: 1000, rudiment: RudimentLibrary.all[0], bpm: 100)
+    }
+
+    func testHitsUpdateTheHUDAndTheJudgedNotes() {
+        var game = session()
+        game.add([note(1.0, .right, stroke: 0), note(1.5, .left, stroke: 1), note(2.0, .right, cycle: 1, stroke: 0)])
+        let first = game.hit(hand: .right, atSample: 1005, hostTime: 10)
+        XCTAssertEqual(first?.grade, .perfect)
+        XCTAssertEqual(game.hud.combo, 1)
+        XCTAssertEqual(game.hud.judgmentSerial, 1)
+        XCTAssertEqual(game.hud.lastJudgment?.grade, .perfect)
+        XCTAssertNil(game.hit(hand: .left, atSample: 3500, hostTime: 10.1))   // stray: no judgment
+        game.expire(before: 10_000, hostTime: 10.2)
+        XCTAssertEqual(game.judgedNotes, [NoteKey(cycle: 0, strokeIndex: 0): .perfect,
+                                          NoteKey(cycle: 0, strokeIndex: 1): .miss,
+                                          NoteKey(cycle: 1, strokeIndex: 0): .miss])
+        XCTAssertEqual(game.hud.combo, 0)
+        XCTAssertFalse(game.hasPendingNotes)
+    }
+
+    func testRecentJudgmentsFadeOut() {
+        var game = session()
+        game.add([note(1.0, .right), note(2.0, .right, stroke: 1)])
+        game.hit(hand: .right, atSample: 1000, hostTime: 5)
+        XCTAssertEqual(game.recentJudgments.count, 1)
+        game.hit(hand: .right, atSample: 2000, hostTime: 5 + GameSession.effectSeconds + 0.01)
+        XCTAssertEqual(game.recentJudgments.map(\.hostTime), [5 + GameSession.effectSeconds + 0.01])
+    }
+
+    func testComboReachesFeverAtTheTopMultiplier() {
+        var game = session()
+        let notes = (0..<40).map { note(1 + Double($0) * 0.5, .right, stroke: $0) }
+        game.add(notes)
+        for (index, n) in notes.enumerated() {
+            game.hit(hand: .right, atSample: Double(n.time), hostTime: Double(index))
+            XCTAssertEqual(game.hud.isFever, index + 1 >= 30, "combo \(index + 1)")
+        }
+        XCTAssertEqual(game.hud.multiplier, ScoreKeeper.maxMultiplier)
+        // 9 notes at x1, 10 at x2, 10 at x3, 11 at x4, all Perfect (100).
+        XCTAssertEqual(game.hud.score, 100 * (9 * 1 + 10 * 2 + 10 * 3 + 11 * 4))
+    }
+
+    func testMicrophoneHitsCountWithoutHands() {
+        var game = session(input: .microphone)
+        game.add([note(1.0, .left)])
+        XCTAssertEqual(game.hit(hand: nil, atSample: 1000, hostTime: 0)?.grade, .perfect)
+        XCTAssertEqual(game.hud.micHits, 1)
+    }
+
+    func testResultsForChallengeAndCalibration() {
+        var game = session()
+        game.add([note(1.0, .right), note(2.0, .left, stroke: 1)])
+        game.hit(hand: .right, atSample: 1000, hostTime: 0)
+        guard case .challenge(let outcome) = game.result(minimumCalibrationTaps: 8) else { return XCTFail() }
+        XCTAssertEqual(outcome.counts[.perfect], 1)
+        XCTAssertEqual(outcome.counts[.miss], 1)   // Still pending at the end: missed.
+        XCTAssertEqual(outcome.bpm, 100)
+        XCTAssertEqual(outcome.rudimentID, RudimentLibrary.all[0].id)
+        XCTAssertEqual(outcome.rank, .d)
+
+        var calibration = session(.calibration)
+        calibration.add((0..<4).map { note(1 + Double($0), .right, stroke: $0) })
+        for i in 0..<3 { calibration.hit(hand: .right, atSample: Double(1000 + i * 1000 + 40), hostTime: 0) }
+        XCTAssertEqual(calibration.result(minimumCalibrationTaps: 4), .calibration(nil))
+        XCTAssertEqual(calibration.result(minimumCalibrationTaps: 3), .calibration(40))
+        // Calibration misses are just untapped clicks: they don't touch the HUD.
+        calibration.expire(before: 100_000, hostTime: 0)
+        XCTAssertTrue(calibration.recentJudgments.allSatisfy { $0.judgment.grade != .miss })
+    }
+
+    func testRankFollowsAccuracy() {
+        XCTAssertEqual(ChallengeRank(accuracy: 0.98), .s)
+        XCTAssertEqual(ChallengeRank(accuracy: ScoreKeeper.ladderPassAccuracy), .a)
+        XCTAssertEqual(ChallengeRank(accuracy: 0.85), .b)
+        XCTAssertEqual(ChallengeRank(accuracy: 0.7), .c)
+        XCTAssertEqual(ChallengeRank(accuracy: 0.2), .d)
+    }
+
+    @MainActor
+    func testBestScoresFromOlderScoringRulesAreReplaced() {
+        let library = UserLibrary(fileURL: nil)
+        let id = RudimentLibrary.all[0].id
+        var first = ChallengeOutcome(bpm: 80, accuracy: 0.5, stars: 0, score: 500, maxCombo: 3, counts: [:])
+        library.recordChallenge(rudimentID: id, outcome: &first)
+        XCTAssertTrue(first.newBestScore)
+        XCTAssertEqual(library.stats(for: id).currentBestScore, 500)
+        var lower = ChallengeOutcome(bpm: 80, accuracy: 0.5, stars: 0, score: 400, maxCombo: 3, counts: [:])
+        library.recordChallenge(rudimentID: id, outcome: &lower)
+        XCTAssertFalse(lower.newBestScore)
+
+        var stats = RudimentStats()
+        stats.bestScore = 99_999   // Made under the old x11 multiplier.
+        XCTAssertNil(stats.currentBestScore)
+    }
+}
+
+final class HighwaySpeedTests: XCTestCase {
+    func testNotesFallEquallyFastAtEveryTempo() {
+        // The visible time stays the same, so faster tempos show more beats.
+        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 60), 1.4, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 120), 2.8, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 90), 3.0, accuracy: 1e-9)
+        // Bounded to what the highway can draw.
+        XCTAssertEqual(HighwaySpeed.fast.lookaheadBeats(bpm: 20), 1)
+        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 240), 8)
+    }
+
+    func testSpeedIsSavedAndOldSettingsDefaultToNormal() throws {
+        var settings = PracticeSettings()
+        settings.highwaySpeed = .fast
+        let decoded = try JSONDecoder().decode(PracticeSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.highwaySpeed, .fast)
+        let old = try JSONDecoder().decode(PracticeSettings.self, from: Data(#"{"notationStyle":"highway"}"#.utf8))
+        XCTAssertEqual(old.highwaySpeed, .normal)
+        XCTAssertEqual(old.notationStyle, .highway)
     }
 }

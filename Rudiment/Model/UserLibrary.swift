@@ -12,8 +12,28 @@ struct RudimentStats: Codable, Equatable {
     var bestStars: Int?
     var bestAccuracy: Double?
     var bestScore: Int?
+    /// `ScoreKeeper.scoringVersion` that `bestScore` was made under (nil: the first rules).
+    var scoringVersion: Int?
     /// Highest BPM cleared with the ladder accuracy.
     var ladderBPM: Int?
+
+    /// Best score under the current scoring rules; older ones aren't comparable.
+    var currentBestScore: Int? { scoringVersion == ScoreKeeper.scoringVersion ? bestScore : nil }
+}
+
+/// Letter grade of a challenge, from its accuracy.
+enum ChallengeRank: String, CaseIterable {
+    case s = "S", a = "A", b = "B", c = "C", d = "D"
+
+    init(accuracy: Double) {
+        switch accuracy {
+        case 0.97...: self = .s
+        case ScoreKeeper.ladderPassAccuracy...: self = .a
+        case 0.8...: self = .b
+        case 0.65...: self = .c
+        default: self = .d
+        }
+    }
 }
 
 struct ChallengeOutcome: Equatable {
@@ -30,6 +50,8 @@ struct ChallengeOutcome: Equatable {
     var analysis = TimingAnalysis()
     var microphone = false
     var rudimentID: String?
+
+    var rank: ChallengeRank { ChallengeRank(accuracy: accuracy) }
 }
 
 /// User-owned data: custom rudiments and routines, per-rudiment stats, practice time and progress
@@ -292,6 +314,10 @@ final class UserLibrary {
         if outcome.stars > (entry.bestStars ?? 0) {
             entry.bestStars = outcome.stars
             outcome.newBestStars = true
+        }
+        if entry.scoringVersion != ScoreKeeper.scoringVersion {
+            entry.bestScore = nil
+            entry.scoringVersion = ScoreKeeper.scoringVersion
         }
         if outcome.score > (entry.bestScore ?? 0) {
             entry.bestScore = outcome.score

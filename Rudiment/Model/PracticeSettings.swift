@@ -31,6 +31,38 @@ enum NotationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// How fast notes fall on the highway. Set as the time a note is visible before it reaches the hit
+/// line (like a rhythm game's scroll speed), so it reads the same at every tempo.
+enum HighwaySpeed: String, Codable, CaseIterable, Identifiable, Sendable {
+    case slow, normal, fast
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .slow: String(localized: "느리게")
+        case .normal: String(localized: "보통")
+        case .fast: String(localized: "빠르게")
+        }
+    }
+
+    /// Seconds from appearing at the top to reaching the hit line.
+    var visibleSeconds: Double {
+        switch self {
+        case .slow: 2.0
+        case .normal: 1.4
+        case .fast: 0.9
+        }
+    }
+
+    static let maxLookaheadBeats = 8.0
+
+    /// Beats visible ahead of the hit line at `bpm`, kept within what the highway can draw.
+    func lookaheadBeats(bpm: Double) -> Double {
+        min(Self.maxLookaheadBeats, max(1, visibleSeconds * max(bpm, 1) / 60))
+    }
+}
+
 struct GapClickSettings: Codable, Equatable, Sendable {
     var enabled = false
     var playCycles = 2
@@ -95,6 +127,7 @@ struct PracticeSettings: Codable, Equatable, Sendable {
 
     var gapClick = GapClickSettings()
     var notationStyle: NotationStyle = .sticking
+    var highwaySpeed: HighwaySpeed = .normal
     /// Tempo scale applied to routine steps, in percent.
     var routineTempoPercent = 100
 
@@ -159,7 +192,7 @@ extension PracticeSettings {
         case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
         case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs
-        case gapClick, notationStyle, routineTempoPercent
+        case gapClick, notationStyle, highwaySpeed, routineTempoPercent
         case reminderEnabled, reminderHour, reminderMinute
     }
 
@@ -195,6 +228,7 @@ extension PracticeSettings {
         load(.micOffsetMs, into: &micOffsetMs)
         load(.gapClick, into: &gapClick)
         load(.notationStyle, into: &notationStyle)
+        load(.highwaySpeed, into: &highwaySpeed)
         load(.routineTempoPercent, into: &routineTempoPercent)
         load(.reminderEnabled, into: &reminderEnabled)
         load(.reminderHour, into: &reminderHour)

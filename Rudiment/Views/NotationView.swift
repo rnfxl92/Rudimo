@@ -25,11 +25,27 @@ struct NotationStylePicker: View {
     @Environment(PracticeController.self) private var controller
 
     var body: some View {
-        Picker(String(localized: "표기"), selection: Binding(get: { controller.settings.notationStyle },
-                                                        set: { controller.settings.notationStyle = $0 })) {
-            ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
+        VStack(spacing: 8) {
+            Picker(String(localized: "표기"), selection: Binding(get: { controller.settings.notationStyle },
+                                                            set: { controller.settings.notationStyle = $0 })) {
+                ForEach(NotationStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if controller.settings.notationStyle == .highway {
+                HStack {
+                    Label(String(localized: "노트 속도"), systemImage: "gauge.with.dots.needle.50percent")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker(String(localized: "노트 속도"), selection: Binding(get: { controller.settings.highwaySpeed },
+                                                                      set: { controller.settings.highwaySpeed = $0 })) {
+                        ForEach(HighwaySpeed.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+            }
         }
-        .pickerStyle(.segmented)
     }
 }
 
