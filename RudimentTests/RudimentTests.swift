@@ -1677,12 +1677,14 @@ final class GameSessionTests: XCTestCase {
 final class HighwaySpeedTests: XCTestCase {
     func testNotesFallEquallyFastAtEveryTempo() {
         // The visible time stays the same, so faster tempos show more beats.
-        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 60), 1.4, accuracy: 1e-9)
-        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 120), 2.8, accuracy: 1e-9)
-        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 90), 3.0, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 120), 1.8, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.normal.lookaheadBeats(bpm: 200), 3.0, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 90), 2.1, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.fast.lookaheadBeats(bpm: 120), 1.2, accuracy: 1e-9)
+        XCTAssertEqual(HighwaySpeed.fast.lookaheadBeats(bpm: 60), 0.6, accuracy: 1e-9)
         // Bounded to what the highway can draw.
-        XCTAssertEqual(HighwaySpeed.fast.lookaheadBeats(bpm: 20), 1)
-        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 240), 8)
+        XCTAssertEqual(HighwaySpeed.fast.lookaheadBeats(bpm: 30), 0.5)
+        XCTAssertEqual(HighwaySpeed.slow.lookaheadBeats(bpm: 400), 8)
     }
 
     func testSpeedIsSavedAndOldSettingsDefaultToNormal() throws {

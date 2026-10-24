@@ -49,17 +49,19 @@ enum HighwaySpeed: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Seconds from appearing at the top to reaching the hit line.
     var visibleSeconds: Double {
         switch self {
-        case .slow: 2.0
-        case .normal: 1.4
-        case .fast: 0.9
+        case .slow: 1.4
+        case .normal: 0.9
+        case .fast: 0.6
         }
     }
 
     static let maxLookaheadBeats = 8.0
+    /// Half a beat, so the speeds still differ at slow tempos.
+    static let minLookaheadBeats = 0.5
 
     /// Beats visible ahead of the hit line at `bpm`, kept within what the highway can draw.
     func lookaheadBeats(bpm: Double) -> Double {
-        min(Self.maxLookaheadBeats, max(1, visibleSeconds * max(bpm, 1) / 60))
+        min(Self.maxLookaheadBeats, max(Self.minLookaheadBeats, visibleSeconds * max(bpm, 1) / 60))
     }
 }
 
