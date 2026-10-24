@@ -68,6 +68,7 @@ python3 Scripts/screenshots/capture.py --udid <iPad Pro 13-inch UDID> --device i
 - 필요한 것: [idb](https://fbidb.io), Pillow(`pip install pillow`).
 - `--lang`에는 `ko en ja zh-Hans zh-Hant es fr de pt-BR ru`를 쓸 수 있어요. 버튼은 String Catalog의 번역으로 찾아요.
 - Debug 빌드에만 있는 실행 인자를 써요. `-autoplayChallenges`는 챌린지를 자동으로 연주하고, `-screenshotRudiment <id>`는 그 루디먼트를 연 채로 시작해요.
+- 언어를 바꾸면 시뮬레이터를 재부팅해요(상태 표시줄 날짜도 그 언어로 나오게). 챌린지 무대와 결과 화면만 다시 찍으려면 `--only stage`를 붙이세요. HUD가 또렷한 프레임이 없으면 챌린지를 최대 네 번까지 다시 연주해요.
 
 ## 빌드
 

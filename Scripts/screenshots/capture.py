@@ -50,13 +50,16 @@ LAYOUT = {
         reveal_challenge=None,  # the challenge buttons are on screen
         # Boxes in screenshot pixels: score digits, combo digits, judgment title, a patch of highway.
         score=(60, 420, 660, 520), combo=(1080, 410, 1260, 520), title=(360, 440, 960, 560),
-        highway=(100, 900, 1220, 1500)),
+        highway=(100, 900, 1220, 1500),
+        # Largest blur ratios still sharp: settled digits measure about 0.34 (score) and 0.13 (combo).
+        sharp=(0.5, 0.5)),
     "ipad": dict(
         to_library=lambda s: None,  # the sidebar is always there
         notation=(680, 250),
         reveal_challenge=dict(max_y=1150, x=680),  # lift the challenge buttons above the transport bar
         score=(720, 230, 1100, 350), combo=(1830, 230, 1990, 340), title=(1180, 240, 1600, 360),
-        highway=(800, 900, 1900, 1400)),
+        highway=(800, 900, 1900, 1400),
+        sharp=(0.15, 0.4)),  # settled: about 0.10 and 0.15
 }
 
 
@@ -67,6 +70,7 @@ def main():
     parser.add_argument("--lang", choices=LOCALES, required=True)
     parser.add_argument("--app", type=Path, default=DEFAULT_APP)
     parser.add_argument("--out", type=Path, default=REPO / "fastlane/screenshots")
+    parser.add_argument("--only", choices=["stage"], help="retake only the challenge stage and result")
     args = parser.parse_args()
 
     apple_lang, apple_locale, catalog_lang, folder = LOCALES[args.lang]
@@ -121,56 +125,62 @@ def main():
                     "active", "--cellularBars", "4", "--batteryState", "discharging", "--batteryLevel", "100"],
                    check=True)
 
-    # Library and progress, from the seeded data.
+    def capture_screens():
+        # Library and progress, from the seeded data.
+        layout["to_library"](sim)
+        shot("05-library")
+        if args.device == "iphone":
+            sim.tap("Lv ", contains=True)
+        else:
+            sim.tap_point(240, 53)  # "More" menu; sidebar rows aren't exposed to accessibility on iPad
+            sim.tap(L("내 진행 · 배지"))
+        time.sleep(1.5)
+        shot("06-progress")
+
+        # Staff notation while playing.
+        launch("builtin.single-ratamacue")
+        sim.tap_point(*layout["notation"])
+        sim.tap_until(L("재생"), appears=L("정지"))
+        time.sleep(3)
+        shot("03-practice-staff")
+        sim.tap(L("정지"))
+
+        # Challenge history of the Single Paradiddle.
+        launch("builtin.single-paradiddle")
+        sim.tap(L("기록"))
+        time.sleep(1.5)
+        shot("04-history")
+
+    def capture_stage():
+        # The challenge plays itself. Fever starts after 30 notes; burst through about five Flamacue
+        # cycles (each ends in a quarter-note gap where the HUD settles) and keep the sharpest frame.
+        # A run without a usable frame is played again.
+        for attempt in range(4):
+            launch("builtin.flamacue")
+            if layout["reveal_challenge"]:
+                sim.scroll_above(L("지금 템포 (%lld)", 90), **layout["reveal_challenge"])
+            sim.tap_until(L("지금 템포 (%lld)", 90), appears=L("정지"))
+            tapped = time.monotonic()
+            time.sleep(11)
+            frames = []
+            while len(frames) < 24 and time.monotonic() - tapped < 20:
+                frames.append(work / f"stage-{attempt}-{len(frames):02d}.png")
+                sim.screenshot(frames[-1])
+            # The run ends about 24 s after the tap; the result then counts up and reveals its stars.
+            time.sleep(max(0, tapped + 31 - time.monotonic()))
+            stage = sharpest_stage_frame(frames, layout)
+            if stage:
+                shot("02-result")
+                save("01-stage", stage)
+                return
+            print(f"no usable stage frame in {len(frames)} frames; playing again")
+        sys.exit("no usable stage frame after four runs")
+
     launch()
     sim.wait_until_responsive()
-    layout["to_library"](sim)
-    shot("05-library")
-    if args.device == "iphone":
-        sim.tap("Lv ", contains=True)
-    else:
-        sim.tap_point(240, 53)  # "More" menu; sidebar rows aren't exposed to accessibility on iPad
-        sim.tap(L("내 진행 · 배지"))
-    time.sleep(1.5)
-    shot("06-progress")
-
-    # Staff notation while playing.
-    launch("builtin.single-ratamacue")
-    sim.tap_point(*layout["notation"])
-    sim.tap_until(L("재생"), appears=L("정지"))
-    time.sleep(3)
-    shot("03-practice-staff")
-    sim.tap(L("정지"))
-
-    # Challenge history of the Single Paradiddle.
-    launch("builtin.single-paradiddle")
-    sim.tap(L("기록"))
-    time.sleep(1.5)
-    shot("04-history")
-
-    # The challenge plays itself. Fever starts after 30 notes; burst through about five Flamacue cycles
-    # (each ends in a quarter-note gap where the HUD settles) and keep the sharpest frame. A run
-    # without a usable frame is played again.
-    for attempt in range(3):
-        launch("builtin.flamacue")
-        if layout["reveal_challenge"]:
-            sim.scroll_above(L("지금 템포 (%lld)", 90), **layout["reveal_challenge"])
-        sim.tap_until(L("지금 템포 (%lld)", 90), appears=L("정지"))
-        tapped = time.monotonic()
-        time.sleep(11)
-        frames = []
-        while len(frames) < 24 and time.monotonic() - tapped < 20:
-            frames.append(work / f"stage-{attempt}-{len(frames):02d}.png")
-            sim.screenshot(frames[-1])
-        # The run ends about 24 s after the tap; the result then counts up and reveals its stars.
-        time.sleep(max(0, tapped + 31 - time.monotonic()))
-        stage = sharpest_stage_frame(frames, layout)
-        if stage:
-            shot("02-result")
-            save("01-stage", stage)
-            return
-        print(f"no usable stage frame in {len(frames)} frames; playing again")
-    sys.exit("no usable stage frame after three runs")
+    if args.only != "stage":
+        capture_screens()
+    capture_stage()
 
 
 def set_system_language(udid, lang, locale):
@@ -190,9 +200,9 @@ def set_system_language(udid, lang, locale):
 
 def sharpest_stage_frame(frames, b):
     """Mid-run the HUD digits roll and titles cross-fade, so most frames look smeared. A frame counts
-    when it shows the stage (dark highway with notes on it), no system overlay and the green
-    "Perfect" title; the sharpest wins: rolling digits leave mid-gray pixels in the score and faded
-    ones in the combo."""
+    when it shows the stage (dark highway with notes on it), no system overlay, the green "Perfect"
+    title and settled digits: a rolling digit turns solid pixels into mid-gray ones (score) or faded
+    ones (combo), so their ratio to the solid ones rises. Returns the sharpest, or None."""
     scored = []
     for f in frames:
         im = Image.open(f).convert("RGB")
@@ -207,9 +217,13 @@ def sharpest_stage_frame(frames, b):
             continue
         if sum(1 for r, g, bl in im.crop(b["title"]).getdata() if g > 160 and r < 120 and bl < 140) <= 500:
             continue
-        mid = sum(1 for p in im.crop(b["score"]).convert("L").getdata() if 70 < p < 200)
-        faded = sum(1 for r, g, bl in im.crop(b["combo"]).getdata() if r > 200 and 120 < g < 215 and 110 < bl < 210)
-        scored.append((mid + faded, f))
+        score = list(im.crop(b["score"]).convert("L").getdata())
+        score_blur = sum(1 for p in score if 70 < p < 200) / max(1, sum(1 for p in score if p <= 70))
+        combo = list(im.crop(b["combo"]).getdata())
+        faded = sum(1 for r, g, bl in combo if r > 200 and 120 < g < 215 and 110 < bl < 210)
+        combo_blur = faded / max(1, sum(1 for r, g, bl in combo if r > 200 and g < 120 and bl < 110))
+        if score_blur <= b["sharp"][0] and combo_blur <= b["sharp"][1]:
+            scored.append((score_blur + combo_blur, f))
     return min(scored)[1] if scored else None
 
 

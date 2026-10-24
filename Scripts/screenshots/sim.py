@@ -75,10 +75,10 @@ class Simulator:
         subprocess.run(["xcrun", "simctl", "io", self.udid, "screenshot", str(path)], check=True,
                        capture_output=True)
 
-    def wait_until_responsive(self, timeout=120):
+    def wait_until_responsive(self, timeout=180):
         """Right after boot the simulator is slow and keeps drawing system overlays into screenshots.
         Waits until three screenshots in a row take about as long (how long depends on the device
-        and the machine) and the last one is clean."""
+        and the machine; small jitter is fine) and the last one is clean."""
         probe = Path(tempfile.gettempdir()) / f"probe-{self.udid}.png"
         durations = []
         deadline = time.monotonic() + timeout
@@ -86,8 +86,8 @@ class Simulator:
             start = time.monotonic()
             self.screenshot(probe)
             durations = (durations + [time.monotonic() - start])[-3:]
-            if len(durations) == 3 and max(durations) <= 1.3 * min(durations) \
-                    and not has_overlay(Image.open(probe)):
+            steady = len(durations) == 3 and max(durations) - min(durations) <= max(0.25, 0.3 * min(durations))
+            if steady and not has_overlay(Image.open(probe)):
                 return
             time.sleep(1)
         raise RuntimeError("the simulator stayed slow or kept drawing overlays")
