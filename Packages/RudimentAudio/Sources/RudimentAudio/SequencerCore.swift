@@ -218,6 +218,8 @@ public struct PendingPool: Sendable, Equatable {
 
 /// One cycle as a preview expects it to be heard. `patternIndex` refers to the pool of `generation`.
 public struct UpcomingCycle: Sendable, Equatable {
+    /// The sequencer's cycle number (what `ExpectedNote.cycle` carries).
+    public var cycle: Int
     public var generation: Int
     public var patternIndex: Int
     public var flipped: Bool
@@ -234,12 +236,13 @@ extension BarInfo {
     public func upcomingCycles(generated: [BarInfo], config: SequencerConfig, routine: [RoutineStepPlan],
                                patternCount: Int, pending: PendingPool? = nil, count: Int) -> [UpcomingCycle] {
         func cycle(_ counters: CycleCounters, generation: Int) -> UpcomingCycle {
-            UpcomingCycle(generation: generation, patternIndex: counters.patternIndex, flipped: counters.flipped,
-                          isGap: counters.isGap(config: config))
+            UpcomingCycle(cycle: counters.cycle, generation: generation, patternIndex: counters.patternIndex,
+                          flipped: counters.flipped, isGap: counters.isGap(config: config))
         }
         let known = ([self] + generated).filter { !$0.isCountIn }
         var result = known.prefix(count).map {
-            UpcomingCycle(generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped, isGap: $0.isGap)
+            UpcomingCycle(cycle: $0.cycle, generation: $0.generation, patternIndex: $0.patternIndex, flipped: $0.flipped,
+                          isGap: $0.isGap)
         }
         // Predict from the newest known bar; during the count-in, from the counters the run starts with.
         let base = known.last ?? self

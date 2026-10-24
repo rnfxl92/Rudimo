@@ -7,8 +7,14 @@ struct PracticeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var sheet: SheetKind?
     @State private var showOptions = false
+    @State private var historyRudiment: Rudiment?
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    @State private var width: CGFloat = 0
+
+    /// The roomy layout needs the width, not just a regular size class: next to an open sidebar on an
+    /// iPad mini or an unfolded phone the detail column is about as narrow as a phone screen.
+    private var isRegular: Bool { horizontalSizeClass == .regular && width >= Self.wideLayoutWidth }
+    static let wideLayoutWidth: CGFloat = 640
     private var inChallenge: Bool { controller.gameMode == .challenge }
 
     var body: some View {
@@ -20,8 +26,12 @@ struct PracticeView: View {
                                        description: Text(String(localized: "왼쪽 목록에서 연습할 루디먼트를 고르세요.")))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .sheet(isPresented: $showOptions) {
             SettingsView(practiceOnly: true)
+        }
+        .sheet(item: $historyRudiment) { rudiment in
+            ChallengeHistoryView(rudiment: rudiment)
         }
         .sheet(isPresented: Binding(get: { controller.challengeResult != nil },
                                     set: { if !$0 { controller.challengeResult = nil } })) {
@@ -32,53 +42,17 @@ struct PracticeView: View {
     }
 
     private func content(_ rudiment: Rudiment) -> some View {
-        ScrollView {
-            VStack(spacing: isRegular ? 24 : 16) {
-                header(rudiment)
-                if inChallenge {
-                    GameHUDView(rudiment: rudiment, large: isRegular)
-                }
-                notationCard(rudiment)
-                if inChallenge {
-                    if isRegular {
-                        ChallengeInputView(height: 260)
-                        if controller.hud.input == .touch {
-                            Text(String(localized: "패드를 두드리거나 키보드 F(왼손) · J(오른손)를 누르세요"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } else if isRegular {
-                    HStack(alignment: .top, spacing: 24) {
-                        TempoPanel(large: true)
-                            .frame(maxWidth: .infinity)
-                        QuickOptionsPanel(showOptions: $showOptions)
-                            .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    ChallengeCard(rudiment: rudiment)
-                    TempoPanel(large: false)
-                    QuickOptionsPanel(showOptions: $showOptions)
-                }
-                if isRegular && !inChallenge {
-                    ChallengeCard(rudiment: rudiment)
-                }
+        Group {
+            if inChallenge {
+                ChallengeStageView(rudiment: rudiment, large: isRegular)
+                    .transition(.opacity)
+            } else {
+                practice(rudiment)
             }
-            .padding(isRegular ? 28 : 16)
-            .frame(maxWidth: 1100)
-            .frame(maxWidth: .infinity)
         }
+        .animation(.easeInOut(duration: 0.25), value: inChallenge)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                // On compact widths the pads stay pinned above the transport so they can't scroll away.
-                if inChallenge && !isRegular {
-                    ChallengeInputView(height: 170)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(.bar)
-                }
-                TransportBar(large: isRegular)
-            }
+            TransportBar(large: isRegular)
         }
         .background {
             KeyboardPads(isActive: inChallenge) { hand, timestamp in
@@ -112,6 +86,31 @@ struct PracticeView: View {
         }
     }
 
+    /// Practice (and the challenge entry) when no challenge is running.
+    private func practice(_ rudiment: Rudiment) -> some View {
+        ScrollView {
+            VStack(spacing: isRegular ? 24 : 16) {
+                header(rudiment)
+                notationCard(rudiment)
+                if isRegular {
+                    HStack(alignment: .top, spacing: 24) {
+                        TempoPanel(large: true)
+                            .frame(maxWidth: .infinity)
+                        QuickOptionsPanel(showOptions: $showOptions)
+                            .frame(maxWidth: .infinity)
+                    }
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                } else {
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                    TempoPanel(large: false)
+                    QuickOptionsPanel(showOptions: $showOptions)
+                }
+            }
+            .padding(isRegular ? 28 : 16)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+        }
+    }
     private func header(_ rudiment: Rudiment) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
@@ -410,7 +409,9 @@ struct ChallengeCard: View {
     @Environment(PracticeController.self) private var controller
     @Environment(UserLibrary.self) private var library
     let rudiment: Rudiment
-    @State private var showHistory = false
+    /// Owned by the practice screen: the card is rebuilt when the layout switches between narrow
+    /// and wide, which would otherwise close an open history sheet.
+    @Binding var historyRudiment: Rudiment?
 
     var body: some View {
         let stats = library.stats(for: rudiment.id)
@@ -422,7 +423,7 @@ struct ChallengeCard: View {
                 Spacer()
                 if library.challengeHistory[rudiment.id]?.isEmpty == false {
                     Button {
-                        showHistory = true
+                        historyRudiment = rudiment
                     } label: {
                         Label(String(localized: "기록"), systemImage: "chart.xyaxis.line")
                             .font(.subheadline)
@@ -439,7 +440,7 @@ struct ChallengeCard: View {
             }
             .pickerStyle(.segmented)
             HStack(spacing: 16) {
-                record(String(localized: "최고 점수"), stats.bestScore.map(String.init) ?? "–")
+                record(String(localized: "최고 점수"), stats.currentBestScore.map(String.init) ?? "–")
                 record(String(localized: "최고 정확도"), stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
                 record(String(localized: "클리어 BPM"), stats.ladderBPM.map(String.init) ?? "–")
             }
@@ -448,6 +449,8 @@ struct ChallengeCard: View {
                     controller.startChallenge(bpm: ladder)
                 } label: {
                     Label(String(localized: "사다리 \(ladder) BPM"), systemImage: "stairs")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -455,6 +458,8 @@ struct ChallengeCard: View {
                     controller.startChallenge()
                 } label: {
                     Text(String(localized: "지금 템포 (\(controller.bpm))"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -468,9 +473,6 @@ struct ChallengeCard: View {
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
-        .sheet(isPresented: $showHistory) {
-            ChallengeHistoryView(rudiment: rudiment)
-        }
     }
 
     private func record(_ title: String, _ value: String) -> some View {
@@ -486,11 +488,17 @@ struct ChallengeCard: View {
 
 struct TransportBar: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     var large: Bool
+
+    /// A landscape phone: keep the bar thin so the content keeps its height.
+    private var short: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         @Bindable var controller = controller
-        HStack(spacing: large ? 24 : 14) {
+        // The side readouts take whatever width the buttons leave: fixed minimum widths made the bar
+        // wider than an iPhone screen, which pushed the whole practice screen off both edges.
+        HStack(spacing: large ? 24 : 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(formatClock(controller.sessionSeconds))
                     .font(.headline.monospacedDigit())
@@ -498,16 +506,16 @@ struct TransportBar: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .frame(minWidth: 80, alignment: .leading)
-
-            Spacer()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 controller.flipped.toggle()
             } label: {
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.title3.weight(.semibold))
-                    .frame(width: 48, height: 48)
+                    .frame(width: large ? 48 : 44, height: large ? 48 : 44)
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
@@ -519,8 +527,8 @@ struct TransportBar: View {
                 controller.togglePlay()
             } label: {
                 Image(systemName: controller.isPlaying ? "stop.fill" : "play.fill")
-                    .font(.system(size: large ? 34 : 28, weight: .bold))
-                    .frame(width: large ? 84 : 68, height: large ? 84 : 68)
+                    .font(.system(size: large ? 34 : (short ? 20 : 26), weight: .bold))
+                    .frame(width: large ? 84 : (short ? 44 : 60), height: large ? 84 : (short ? 44 : 60))
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.borderedProminent)
@@ -533,14 +541,12 @@ struct TransportBar: View {
             } label: {
                 Image(systemName: controller.settings.metronomeOn ? "metronome.fill" : "metronome")
                     .font(.title3.weight(.semibold))
-                    .frame(width: 48, height: 48)
+                    .frame(width: large ? 48 : 44, height: large ? 48 : 44)
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
             .tint(controller.settings.metronomeOn ? .accentColor : .secondary)
             .accessibilityLabel(String(localized: "메트로놈"))
-
-            Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(Int(controller.playback.bpm > 0 && controller.isPlaying ? controller.playback.bpm : Double(controller.bpm)))")
@@ -549,10 +555,12 @@ struct TransportBar: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .frame(minWidth: 80, alignment: .trailing)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, large ? 32 : 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, short ? 4 : 10)
         .background(.bar)
     }
 }

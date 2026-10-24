@@ -31,7 +31,14 @@ public final class PracticeEngine: @unchecked Sendable {
     private var transportRunning = false
     /// Whether the output was headphones (wired or Bluetooth) when last checked.
     private var outputWasPersonal = false
+    /// Input and output ports in use since playback started, to tell a real device change from the
+    /// route notifications the app causes itself (switching to the microphone category).
+    private var routePorts: Set<String> = []
     private var microphoneTap: MicrophoneTap?
+    /// What the running microphone detection was started with, to set it up again after the engine
+    /// is reconfigured.
+    private var microphoneSettings: (sensitivity: Double, clusterGap: Double,
+                                     handler: @MainActor @Sendable (MicrophoneEvents) -> Void)?
     public let sampleRate: Double
     /// Non-nil when this engine was built with microphone input. Changing it requires a new engine.
     public let microphone: MicrophoneOptions?
@@ -43,7 +50,8 @@ public final class PracticeEngine: @unchecked Sendable {
     @MainActor public var onInterruption: (@MainActor () -> Void)?
     /// Called on the main thread after a media-services reset. This engine must be discarded.
     @MainActor public var onMediaServicesReset: (@MainActor () -> Void)?
-    /// Called on the main thread when the output route changes (e.g. headphones connected).
+    /// Called on the main thread when an audio device was connected or disconnected (headphones,
+    /// Bluetooth). Not for route changes the app causes itself, such as switching the session category.
     @MainActor public var onRouteChange: (@MainActor () -> Void)?
     /// Called on the main thread when the audio engine stopped during playback and could not be
     /// restarted (e.g. after a device change). Playback has been stopped.
@@ -65,6 +73,11 @@ public final class PracticeEngine: @unchecked Sendable {
         }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
+        if microphone != nil {
+            // Enable input now, before the engine first starts: enabling it on a running engine
+            // reconfigures the graph and posts a configuration change, which ends the game.
+            _ = engine.inputNode
+        }
         if microphone?.echoCancellation == true {
             let input = engine.inputNode
             if (try? input.setVoiceProcessingEnabled(true)) != nil {
@@ -138,6 +151,11 @@ public final class PracticeEngine: @unchecked Sendable {
     /// The engine must have been created with `microphone` options and be running.
     public func startMicrophone(sensitivity: Double, clusterGap: Double = 0.036,
                                 handler: @escaping @MainActor @Sendable (MicrophoneEvents) -> Void) throws {
+        try startMicrophone(sensitivity: sensitivity, clusterGap: clusterGap, continuing: nil, handler: handler)
+    }
+
+    private func startMicrophone(sensitivity: Double, clusterGap: Double, continuing detector: OnsetDetector?,
+                                 handler: @escaping @MainActor @Sendable (MicrophoneEvents) -> Void) throws {
         guard microphone != nil else { return }
         stopMicrophone()
         if !engine.isRunning { try engine.start() }
@@ -148,19 +166,27 @@ public final class PracticeEngine: @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: String(localized: "마이크 입력을 찾을 수 없어요.")])
         }
         let tap = MicrophoneTap(sampleRate: format.sampleRate, sensitivity: sensitivity,
-                                inputLatency: AVAudioSession.sharedInstance().inputLatency, handler: handler)
+                                inputLatency: AVAudioSession.sharedInstance().inputLatency, detector: detector,
+                                handler: handler)
         tap.setClusterGap(clusterGap)
         input.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
             tap.process(buffer, at: time)
         }
         microphoneTap = tap
+        microphoneSettings = (sensitivity, clusterGap, handler)
     }
 
     public func setMicrophoneSensitivity(_ sensitivity: Double) {
         microphoneTap?.setSensitivity(sensitivity)
+        microphoneSettings?.sensitivity = sensitivity
     }
 
     public func stopMicrophone() {
+        microphoneSettings = nil
+        removeMicrophoneTap()
+    }
+
+    private func removeMicrophoneTap() {
         guard microphoneTap != nil else { return }
         engine.inputNode.removeTap(onBus: 0)
         microphoneTap = nil
@@ -181,6 +207,7 @@ public final class PracticeEngine: @unchecked Sendable {
         bridge.send(.start(seed: seed))
         transportRunning = true
         outputWasPersonal = Self.outputIsPersonal()
+        routePorts = Self.currentPorts()
         runCounter += 1
         return runCounter
     }
@@ -264,12 +291,20 @@ public final class PracticeEngine: @unchecked Sendable {
 
     @MainActor private func handleRouteChange(reason raw: UInt?) {
         refreshOutputLatency()
-        onRouteChange?()
+        let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+        // Starting a microphone game switches the category, which is reported as a route change too.
+        // Only a change of the devices in use since playback started (any reason) should end a game.
+        let ports = Self.currentPorts()
+        let devicesChanged = transportRunning && reason != .categoryChange && ports != routePorts
+        routePorts = ports
+        if devicesChanged || reason == .newDeviceAvailable || reason == .oldDeviceUnavailable {
+            onRouteChange?()
+        }
         let wasPersonal = outputWasPersonal
         outputWasPersonal = Self.outputIsPersonal()
         // Unplugged headphones: stop like other audio apps instead of carrying on through the speaker.
         guard transportRunning,
-              let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)
+              reason == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)
         else { return }
         stop()
         onEngineStopped?()
@@ -283,10 +318,35 @@ public final class PracticeEngine: @unchecked Sendable {
         let wasPersonal = outputWasPersonal
         outputWasPersonal = Self.outputIsPersonal()
         // Headphones gone (this can arrive before the route change): don't restart into the speaker.
-        // A microphone tap was installed for the old input format, so a game can't simply continue either.
-        if !(wasPersonal && !outputWasPersonal), microphone == nil, (try? engine.start()) != nil { return }
+        if !(wasPersonal && !outputWasPersonal), restartAfterConfigurationChange() { return }
         stop()
         onEngineStopped?()
+    }
+
+    /// Restarts the engine after a configuration change. A microphone engine gets one right after it
+    /// starts, while the hardware settles on its formats; its tap is installed again for the new input
+    /// format, since the old one no longer matches. Returns false if the engine couldn't continue.
+    @MainActor private func restartAfterConfigurationChange() -> Bool {
+        let settings = microphoneSettings
+        let detector = microphoneTap?.detector
+        removeMicrophoneTap()
+        do {
+            // Start unconditionally: `isRunning` can still read true while the notification is delivered.
+            try engine.start()
+            if let settings {
+                try startMicrophone(sensitivity: settings.sensitivity, clusterGap: settings.clusterGap,
+                                    continuing: detector, handler: settings.handler)
+            }
+            return true
+        } catch {
+            microphoneSettings = nil
+            return false
+        }
+    }
+
+    private static func currentPorts() -> Set<String> {
+        let route = AVAudioSession.sharedInstance().currentRoute
+        return Set((route.inputs + route.outputs).map { "\($0.portType.rawValue):\($0.uid)" })
     }
 
     private static func outputIsPersonal() -> Bool {
@@ -310,13 +370,20 @@ private final class MicrophoneTap: @unchecked Sendable {
     private let sampleRate: Double
     private let handler: @MainActor @Sendable (MicrophoneEvents) -> Void
 
-    init(sampleRate: Double, sensitivity: Double, inputLatency: Double,
+    /// `detector` continues an earlier tap's detection (same sample rate) instead of starting a new one,
+    /// which would ignore hits while it warms up.
+    init(sampleRate: Double, sensitivity: Double, inputLatency: Double, detector: OnsetDetector? = nil,
          handler: @escaping @MainActor @Sendable (MicrophoneEvents) -> Void) {
         self.sampleRate = sampleRate
         self.inputLatency = inputLatency
         self.handler = handler
-        state = OSAllocatedUnfairLock(uncheckedState: State(detector: OnsetDetector(sampleRate: sampleRate,
-                                                                                     sensitivity: sensitivity)))
+        let detector = detector.flatMap { $0.sampleRate == sampleRate ? $0 : nil }
+            ?? OnsetDetector(sampleRate: sampleRate, sensitivity: sensitivity)
+        state = OSAllocatedUnfairLock(uncheckedState: State(detector: detector))
+    }
+
+    var detector: OnsetDetector {
+        state.withLockUnchecked { $0.detector }
     }
 
     func setSensitivity(_ value: Double) {

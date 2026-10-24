@@ -250,7 +250,9 @@ func percentText(_ fraction: Double) -> String {
     fraction.formatted(.percent.precision(.fractionLength(0)))
 }
 
+/// "12:34", or "1:02:03" from an hour on: the short form keeps the transport readout narrow on phones.
 func formatClock(_ seconds: Double) -> String {
     let total = Int(seconds)
-    return String(format: "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+    if total < 3600 { return String(format: "%02d:%02d", total / 60, total % 60) }
+    return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
 }

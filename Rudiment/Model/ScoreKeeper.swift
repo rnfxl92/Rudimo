@@ -99,6 +99,18 @@ struct ScoreKeeper {
         }
     }
 
+    /// The combo multiplier tops out here, at a combo of 30 ("fever"). The old cap of x11 let one
+    /// long combo outweigh everything else in the score.
+    static let maxMultiplier = 4
+
+    /// Bumped when scoring changes, so best scores from older rules aren't compared with new ones.
+    static let scoringVersion = 2
+
+    /// Multiplier a note earns with `combo` notes in a row (itself included): x1, +1 every 10 notes.
+    static func multiplier(forCombo combo: Int) -> Int {
+        min(maxMultiplier, 1 + combo / 10)
+    }
+
     /// Accuracy needed to unlock the next step of the speed ladder.
     static let ladderPassAccuracy = 0.9
 
@@ -234,8 +246,7 @@ struct ScoreKeeper {
             combo += 1
             maxCombo = max(maxCombo, combo)
             let base = judgment.grade == .perfect ? 100 : judgment.grade == .good ? 70 : 40
-            // Combo multiplier: x1 at the start, +1 every 10 notes, capped at x11.
-            score += base * (1 + min(combo, 100) / 10)
+            score += base * Self.multiplier(forCombo: combo)
         } else {
             combo = 0
         }

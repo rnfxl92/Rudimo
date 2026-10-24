@@ -9,7 +9,12 @@ struct RoutineView: View {
     let routine: Routine
     @Binding var sheet: SheetKind?
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    @State private var width: CGFloat = 0
+
+    /// The roomy layout needs the width, not just a regular size class: next to an open sidebar on an
+    /// iPad mini or an unfolded phone the detail column is about as narrow as a phone screen.
+    private var isRegular: Bool { horizontalSizeClass == .regular && width >= Self.wideLayoutWidth }
+    private static var wideLayoutWidth: CGFloat { PracticeView.wideLayoutWidth }
 
     /// Step the engine is on, from the audible bar (nil when stopped or counting in).
     private var currentStep: Int? {
@@ -45,6 +50,7 @@ struct RoutineView: View {
         .safeAreaInset(edge: .bottom) {
             TransportBar(large: isRegular)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
