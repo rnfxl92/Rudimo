@@ -1277,6 +1277,84 @@ final class TimingAnalysisTests: XCTestCase {
 }
 
 final class BeatRhythmTests: XCTestCase {
+    private func slots(_ offsets: [Int], beat: Int = 0) -> BeatSlots {
+        BeatSlots(beat: beat, strokes: offsets.enumerated().map { (index: $0.offset, offset: $0.element) })
+    }
+
+    func testStickingCountsEachBeatOnItsGrid() {
+        let sixteenths = slots([0, 6, 12, 18])
+        XCTAssertEqual(sixteenths.count, 4)
+        XCTAssertEqual(sixteenths.counts, ["1", "e", "&", "a"])
+        XCTAssertEqual(sixteenths.strokes, [0, 1, 2, 3])
+        XCTAssertTrue(sixteenths.tuplets.isEmpty)
+
+        // A missing sixteenth leaves an empty slot instead of closing up the gap.
+        let withRest = slots([0, 12, 18], beat: 2)
+        XCTAssertEqual(withRest.counts, ["3", "e", "&", "a"])
+        XCTAssertEqual(withRest.strokes, [0, nil, 1, 2])
+
+        let triplets = slots([0, 8, 16])
+        XCTAssertEqual(triplets.counts, ["1", "&", "a"])
+        XCTAssertEqual(triplets.tuplets, [BeatSlots.Tuplet(slots: 0...2, label: "3")])
+
+        // Single Stroke Four: a sixteenth-note triplet, then an eighth.
+        let four = slots([0, 4, 8, 12])
+        XCTAssertEqual(four.count, 6)
+        XCTAssertEqual(four.strokes, [0, 1, 2, 3, nil, nil])
+        XCTAssertEqual(four.counts, ["1", "", "", "&", "", ""])
+        XCTAssertEqual(four.tuplets, [BeatSlots.Tuplet(slots: 0...2, label: "3")])
+
+        let tripleStroke = slots([0, 4, 8, 12, 16, 20])
+        XCTAssertEqual(tripleStroke.tuplets, [BeatSlots.Tuplet(slots: 0...2, label: "3"),
+                                              BeatSlots.Tuplet(slots: 3...5, label: "3")])
+
+        XCTAssertEqual(slots([0, 12]).counts, ["1", "&"])
+        XCTAssertEqual(slots([0, 3, 6, 9, 12]).counts, ["1", "", "e", "", "&", "", "a", ""])
+
+        // An eighth-note triplet missing its middle note keeps the triplet grid and bracket.
+        let sparse = slots([0, 16])
+        XCTAssertEqual(sparse.strokes, [0, nil, 1])
+        XCTAssertEqual(sparse.tuplets, [BeatSlots.Tuplet(slots: 0...2, label: "3")])
+
+        // A sixteenth-note triplet, then two sixteenths: 12 slots, the bracket over the first half only.
+        let mixed = slots([0, 4, 8, 12, 18])
+        XCTAssertEqual(mixed.count, 12)
+        XCTAssertEqual(mixed.counts, ["1", "", "", "e", "", "", "&", "", "", "a", "", ""])
+        XCTAssertEqual(mixed.strokes, [0, nil, 1, nil, 2, nil, 3, nil, nil, 4, nil, nil])
+        XCTAssertEqual(mixed.tuplets, [BeatSlots.Tuplet(slots: 0...5, label: "3")])
+
+        // Triplet against thirty-seconds needs every tick.
+        let fine = slots([0, 3, 8])
+        XCTAssertEqual(fine.count, 24)
+        XCTAssertEqual(fine.counts[0], "1")
+        XCTAssertEqual(fine.counts[6], "e")
+        XCTAssertEqual(fine.counts[12], "&")
+        XCTAssertEqual(fine.counts[18], "a")
+        XCTAssertEqual(fine.counts.filter { !$0.isEmpty }.count, 4)
+        let empty = slots([], beat: 1)
+        XCTAssertEqual(empty.count, 1)
+        XCTAssertEqual(empty.strokes, [nil])
+        XCTAssertEqual(empty.counts, ["2"])
+    }
+
+    func testEveryBuiltInStrokeGetsItsOwnSlot() {
+        for rudiment in RudimentLibrary.all {
+            var placed = 0
+            for beat in 0..<rudiment.beats {
+                let start = beat * Timing.ticksPerBeat
+                let strokes = rudiment.strokes.enumerated()
+                    .filter { $0.element.tick >= start && $0.element.tick < start + Timing.ticksPerBeat }
+                    .map { (index: $0.offset, offset: $0.element.tick - start) }
+                let slots = BeatSlots(beat: beat, strokes: strokes)
+                XCTAssertEqual(Set(slots.strokes.compactMap { $0 }), Set(strokes.map(\.index)), rudiment.name)
+                XCTAssertTrue(slots.tuplets.allSatisfy { $0.slots.upperBound < slots.count }, rudiment.name)
+                XCTAssertLessThanOrEqual(slots.count, 12, rudiment.name)   // keeps the beat readable
+                placed += slots.strokes.compactMap { $0 }.count
+            }
+            XCTAssertEqual(placed, rudiment.strokes.count, rudiment.name)
+        }
+    }
+
     func testGridsAndBeams() {
         let sixteenths = BeatRhythm(offsets: [0, 6, 12, 18])
         XCTAssertTrue(sixteenths.tuplets.isEmpty)

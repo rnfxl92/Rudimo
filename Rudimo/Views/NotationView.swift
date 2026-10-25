@@ -53,7 +53,60 @@ extension Hand {
     var color: Color { self == .right ? .blue : .orange }
 }
 
-/// Sticking notation for one cycle, laid out beat by beat and wrapped to the available width.
+/// How one beat of sticking is counted: the beat split into the fewest equal slots that put every
+/// stroke on a slot, the counting syllable of each slot, and the tuplets to bracket.
+struct BeatSlots: Equatable {
+    struct Tuplet: Equatable {
+        var slots: ClosedRange<Int>
+        var label: String
+    }
+
+    /// Number of slots: 1, 2, 3, 4, 6, 8, 12 or 24.
+    let count: Int
+    /// Index (into the rudiment's strokes) of the stroke on each slot; nil where nothing is played.
+    let strokes: [Int?]
+    let counts: [String]
+    let tuplets: [Tuplet]
+
+    /// `strokes` are the beat's strokes as (index in the rudiment, tick offset within the beat).
+    init(beat: Int, strokes beatStrokes: [(index: Int, offset: Int)]) {
+        let tpb = Timing.ticksPerBeat
+        let offsets = beatStrokes.map(\.offset)
+        let count = [1, 2, 3, 4, 6, 8, 12, 24].first { n in offsets.allSatisfy { $0 % (tpb / n) == 0 } } ?? tpb
+        self.count = count
+        var slots = [Int?](repeating: nil, count: count)
+        for stroke in beatStrokes {
+            slots[stroke.offset / (tpb / count)] = stroke.index
+        }
+        strokes = slots
+        counts = Self.counts(slots: count, beat: beat)
+        // Brackets follow the staff notation's reading of the beat. A triplet over a 3-slot beat is an
+        // eighth-note triplet over the whole beat; otherwise a "3" is a sixteenth-note triplet over
+        // half of it. A "6" always spans the beat.
+        tuplets = BeatRhythm(offsets: offsets).tuplets.map { group in
+            guard group.label == "3", count != 3 else { return Tuplet(slots: 0...(count - 1), label: group.label) }
+            let half = count / 2
+            let start = offsets[group.notes.lowerBound] < tpb / 2 ? 0 : half
+            return Tuplet(slots: start...(start + half - 1), label: group.label)
+        }
+    }
+
+    /// "1 e & a" for sixteenths, "1 & a" for triplets, "1 &" for eighths; finer grids name only
+    /// the beat, its quarters and its half, so the count stays readable.
+    static func counts(slots n: Int, beat: Int) -> [String] {
+        (0..<n).map { k in
+            if k == 0 { return "\(beat + 1)" }
+            if n == 3 { return ["&", "a"][k - 1] }
+            if n.isMultiple(of: 4), k.isMultiple(of: n / 4) { return ["e", "&", "a"][k / (n / 4) - 1] }
+            if n.isMultiple(of: 2), k == n / 2 { return "&" }
+            return ""
+        }
+    }
+}
+
+/// Sticking notation for one cycle, laid out beat by beat and wrapped to the available width. Each beat
+/// is counted out ("1 e & a"), with a box per slot that fills where a stroke is played, so the rhythm
+/// reads without staff notation.
 struct NotationView: View {
     let rudiment: Rudiment
     var flipped = false
@@ -61,24 +114,53 @@ struct NotationView: View {
     var playheadTick: Double?
     var blinkBeats = true
     var large = false
+    @State private var width: CGFloat = 0
 
-    private var notesPerBeat: Int {
-        var counts = [Int](repeating: 0, count: max(1, rudiment.beats))
-        for stroke in rudiment.strokes {
-            counts[min(stroke.tick / Timing.ticksPerBeat, counts.count - 1)] += 1
+    private var beats: [BeatSlots] {
+        (0..<max(1, rudiment.beats)).map { beat in
+            let start = beat * Timing.ticksPerBeat
+            let strokes = rudiment.strokes.enumerated()
+                .filter { $0.element.tick >= start && $0.element.tick < start + Timing.ticksPerBeat }
+                .map { (index: $0.offset, offset: $0.element.tick - start) }
+            return BeatSlots(beat: beat, strokes: strokes)
         }
-        return max(1, counts.max() ?? 1)
     }
 
-    private var minCellWidth: CGFloat {
+    private func minCellWidth(slots: Int) -> CGFloat {
         let base: CGFloat = large ? 170 : 120
-        let perNote: CGFloat = large ? 40 : 30
-        return max(base, CGFloat(notesPerBeat) * perNote)
+        let perSlot: CGFloat = large ? 40 : 30
+        return max(base, CGFloat(slots) * perSlot)
     }
 
-    private var glyphSize: CGFloat {
+    /// Letter size for the densest beat: sized for its minimum cell, and smaller when the width actually
+    /// available (one beat per row on a narrow screen) leaves its slots narrower than that.
+    private func glyphSize(slots: Int, beats: Int) -> CGFloat {
         let maxSize: CGFloat = large ? 44 : 30
-        return min(maxSize, max(14, minCellWidth / CGFloat(notesPerBeat) * 0.62))
+        let minCell = minCellWidth(slots: slots)
+        var slotWidth = minCell / CGFloat(slots)
+        if width > 0 {
+            // The same column count BeatGridLayout picks; 8 pt is the cell's horizontal padding.
+            let columns = max(1, min(beats, Int(width / minCell)))
+            slotWidth = min(slotWidth, (width / CGFloat(columns) - 8) / CGFloat(slots))
+        }
+        return min(maxSize, max(10, slotWidth * 0.62))
+    }
+
+    /// What VoiceOver reads for a beat: its strokes in order and its tuplets. Like the staff notation, only
+    /// empty slots before the beat's first stroke are a rest; later ones are the previous note ringing on.
+    private func spokenBeat(_ beat: Int, _ slots: BeatSlots) -> String {
+        var words: [String] = []
+        if slots.strokes.first.map({ $0 == nil }) ?? false {
+            words.append(String(localized: "쉼표"))
+        }
+        for index in slots.strokes.compactMap({ $0 }) {
+            words.append(Rudiment.stickingToken(rudiment.strokes[index].flipped(flipped)))
+        }
+        for tuplet in slots.tuplets {
+            words.append(tuplet.label == "3" ? String(localized: "셋잇단") : String(localized: "6잇단"))
+        }
+        let beatSticking = words.joined(separator: " ")
+        return String(localized: "\(beat + 1)박: \(beatSticking)")
     }
 
     private var currentIndex: Int? {
@@ -92,42 +174,104 @@ struct NotationView: View {
 
     var body: some View {
         let current = currentIndex
-        BeatGridLayout(minCellWidth: minCellWidth, spacing: large ? 18 : 12) {
-            ForEach(0..<rudiment.beats, id: \.self) { beat in
-                beatCell(beat, current: current)
+        let beats = self.beats
+        let maxSlots = beats.map(\.count).max() ?? 1
+        let glyphSize = glyphSize(slots: maxSlots, beats: beats.count)
+        // Every beat keeps the bracket row when any has one, so rows line up across beats.
+        let hasTuplets = beats.contains { !$0.tuplets.isEmpty }
+        let spokenSticking = beats.enumerated().map { spokenBeat($0.offset, $0.element) }.joined(separator: ", ")
+        BeatGridLayout(minCellWidth: minCellWidth(slots: maxSlots), spacing: large ? 18 : 12) {
+            ForEach(Array(beats.enumerated()), id: \.offset) { beat, slots in
+                beatCell(beat, slots: slots, glyphSize: glyphSize, current: current, bracketRow: hasTuplets)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.easeOut(duration: 0.08), value: current)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "스티킹: \(rudiment.stickingText)"))
+        .accessibilityLabel(String(localized: "스티킹: \(spokenSticking)"))
     }
 
-    private func beatCell(_ beat: Int, current: Int?) -> some View {
-        let start = beat * Timing.ticksPerBeat
+    private func beatCell(_ beat: Int, slots: BeatSlots, glyphSize: CGFloat, current: Int?, bracketRow: Bool) -> some View {
         let isCurrentBeat = blinkBeats && currentBeat == beat
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(isCurrentBeat ? Color.accentColor : Color.secondary.opacity(0.25))
-                    .frame(width: 8, height: 8)
-                Text("\(beat + 1)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        return VStack(spacing: 4) {
+            SlotLayout {
+                ForEach(Array(slots.counts.enumerated()), id: \.offset) { k, count in
+                    // The beat number lights up while its beat plays.
+                    Text(verbatim: count.isEmpty ? " " : count)
+                        .font(.system(large ? .footnote : .caption2, design: .rounded, weight: k == 0 ? .heavy : .medium))
+                        .foregroundStyle(k == 0 && isCurrentBeat ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                }
             }
-            TickLayout(ticksPerBeat: Timing.ticksPerBeat) {
-                ForEach(Array(rudiment.strokes.enumerated()), id: \.offset) { index, stroke in
-                    if stroke.tick >= start && stroke.tick < start + Timing.ticksPerBeat {
-                        StrokeGlyph(stroke: stroke.flipped(flipped), size: glyphSize,
+            SlotLayout {
+                ForEach(Array(slots.strokes.enumerated()), id: \.offset) { _, index in
+                    if let index {
+                        StrokeGlyph(stroke: rudiment.strokes[index].flipped(flipped), size: glyphSize,
                                     isCurrent: index == current)
-                            .layoutValue(key: TickOffsetKey.self, value: stroke.tick - start)
+                    } else {
+                        // Nothing played here: a dot keeps the slot visible. It takes a glyph's height, so
+                        // a beat without strokes lines up with its neighbours.
+                        StrokeGlyph(stroke: Stroke(tick: 0, hand: .right), size: glyphSize)
+                            .hidden()
+                            .overlay {
+                                Text(verbatim: "·")
+                                    .font(.system(size: glyphSize, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.tertiary)
+                            }
                     }
                 }
             }
-            Rectangle()
-                .fill(Color.secondary.opacity(0.3))
-                .frame(height: 1)
+            SlotLayout(fills: true) {
+                ForEach(Array(slots.strokes.enumerated()), id: \.offset) { _, index in
+                    slotBox(index.map { rudiment.strokes[$0].flipped(flipped) }, isCurrent: index != nil && index == current)
+                }
+            }
+            if bracketRow {
+                TupletBrackets(tuplets: slots.tuplets, slots: slots.count)
+                    .frame(height: large ? 18 : 14)
+            }
         }
         .padding(.horizontal, 4)
+    }
+
+    /// Filled in the hand's color where a stroke is played (stronger for accents), empty otherwise.
+    private func slotBox(_ stroke: Stroke?, isCurrent: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 3)
+        return shape
+            .fill(stroke.map { $0.hand.color.opacity(isCurrent ? 0.9 : ($0.accent ? 0.6 : 0.35)) } ?? .clear)
+            .overlay { shape.strokeBorder(stroke?.hand.color.opacity(0.7) ?? Color.secondary.opacity(0.35), lineWidth: 1) }
+            .frame(height: large ? 10 : 8)
+            .padding(.horizontal, 2)
+    }
+}
+
+/// "└─ 3 ─┘" under the slots a triplet or sextuplet covers.
+private struct TupletBrackets: View {
+    let tuplets: [BeatSlots.Tuplet]
+    let slots: Int
+
+    var body: some View {
+        Canvas { context, size in
+            let slot = size.width / CGFloat(max(1, slots))
+            for tuplet in tuplets {
+                let left = slot * CGFloat(tuplet.slots.lowerBound) + 3
+                let right = slot * CGFloat(tuplet.slots.upperBound + 1) - 3
+                let mid = (left + right) / 2
+                let y = size.height / 2
+                let label = context.resolve(Text(verbatim: tuplet.label).font(.caption2.weight(.semibold).italic())
+                                                .foregroundStyle(.secondary))
+                let gap = label.measure(in: size).width / 2 + 3
+                var path = Path()
+                path.move(to: CGPoint(x: left, y: 0))
+                path.addLine(to: CGPoint(x: left, y: y))
+                path.addLine(to: CGPoint(x: max(left, mid - gap), y: y))
+                path.move(to: CGPoint(x: min(right, mid + gap), y: y))
+                path.addLine(to: CGPoint(x: right, y: y))
+                path.addLine(to: CGPoint(x: right, y: 0))
+                context.stroke(path, with: .color(.secondary.opacity(0.6)), lineWidth: 1)
+                context.draw(label, at: CGPoint(x: mid, y: y))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -179,27 +323,29 @@ struct StrokeGlyph: View {
 
 // MARK: - Layouts
 
-private struct TickOffsetKey: LayoutValueKey {
-    static let defaultValue = 0
-}
+/// Splits the width into one equal slot per subview, so the count, sticking and box rows of a beat line
+/// up. Content keeps its own size, centered in its slot; with `fills`, each subview fills its slot's width.
+private struct SlotLayout: Layout {
+    var fills = false
 
-/// Places each subview horizontally according to its tick offset within one beat.
-private struct TickLayout: Layout {
-    let ticksPerBeat: Int
+    private func size(of subview: LayoutSubview, slot: CGFloat) -> CGSize {
+        fills ? subview.sizeThatFits(ProposedViewSize(width: slot, height: nil)) : subview.sizeThatFits(.unspecified)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-        let width = proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }
-        return CGSize(width: width.isFinite ? width : 0, height: height)
+        let natural = subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? natural
+        let slot = width / CGFloat(max(1, subviews.count))
+        let height = subviews.map { size(of: $0, slot: slot).height }.max() ?? 0
+        return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            let fraction = CGFloat(subview[TickOffsetKey.self]) / CGFloat(ticksPerBeat)
-            let x = bounds.minX + fraction * bounds.width
-            subview.place(at: CGPoint(x: x, y: bounds.maxY - size.height),
-                          proposal: ProposedViewSize(size))
+        let slot = bounds.width / CGFloat(max(1, subviews.count))
+        for (i, subview) in subviews.enumerated() {
+            let size = size(of: subview, slot: slot)
+            subview.place(at: CGPoint(x: bounds.minX + slot * (CGFloat(i) + 0.5), y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: fills ? slot : size.width, height: size.height))
         }
     }
 }

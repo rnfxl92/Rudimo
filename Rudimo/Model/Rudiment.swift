@@ -53,17 +53,21 @@ struct Rudiment: Identifiable, Hashable, Codable, Sendable {
         var groups: [[String]] = Array(repeating: [], count: beats)
         for stroke in strokes {
             let beat = min(stroke.tick / Timing.ticksPerBeat, beats - 1)
-            var token = stroke.hand.rawValue
-            switch stroke.ornament {
-            case .flam: token = stroke.hand.flipped.rawValue.lowercased() + token
-            case .drag: token = String(repeating: stroke.hand.flipped.rawValue.lowercased(), count: 2) + token
-            case .buzz: token += "z"
-            case .none: break
-            }
-            if stroke.accent { token = ">" + token }
-            groups[beat].append(token)
+            groups[beat].append(Self.stickingToken(stroke))
         }
         return groups.map { $0.joined(separator: " ") }.joined(separator: "  ")
+    }
+
+    /// One stroke as sticking text: ">R" for an accent, "lR" / "llR" for a flam / drag, "Rz" for a buzz.
+    static func stickingToken(_ stroke: Stroke) -> String {
+        var token = stroke.hand.rawValue
+        switch stroke.ornament {
+        case .flam: token = stroke.hand.flipped.rawValue.lowercased() + token
+        case .drag: token = String(repeating: stroke.hand.flipped.rawValue.lowercased(), count: 2) + token
+        case .buzz: token += "z"
+        case .none: break
+        }
+        return stroke.accent ? ">" + token : token
     }
 }
 
