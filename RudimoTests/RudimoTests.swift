@@ -11,6 +11,44 @@ final class RudimentLibraryTests: XCTestCase {
         XCTAssertEqual(numbers, Array(1...40))
     }
 
+    func testAccentDrillsMoveTheAccent() throws {
+        func accents(_ name: String) throws -> [Int] {
+            let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.name == name }, name)
+            return rudiment.strokes.indices.filter { rudiment.strokes[$0].accent }
+        }
+        XCTAssertEqual(try accents("Double Accents 1-4 (16ths)"), [0, 3, 4, 7])
+        XCTAssertEqual(try accents("Double Accents 2-3 (Triplets)"), [1, 2, 4, 5])
+        XCTAssertEqual(try accents("Accent on a (Triplets)"), [2, 5])
+        // Strict alternation, so the accents move between hands.
+        let drill = try XCTUnwrap(RudimentLibrary.all.first { $0.name == "Double Accents 1-3 (Triplets)" })
+        XCTAssertEqual(drill.stickingText, ">R L >R  >L R >L")
+    }
+
+    func testAdjacentRudimentWraps() {
+        let ids = ["a", "b", "c"]
+        XCTAssertEqual(PracticeController.adjacentID(in: ids, from: "c", offset: 1), "a")
+        XCTAssertEqual(PracticeController.adjacentID(in: ids, from: "a", offset: -1), "c")
+        XCTAssertEqual(PracticeController.adjacentID(in: ids, from: nil, offset: 1), "a")
+        XCTAssertEqual(PracticeController.adjacentID(in: ids, from: nil, offset: -1), "c")
+        XCTAssertNil(PracticeController.adjacentID(in: [], from: "a", offset: 1))
+    }
+
+    func testPracticeTimeTints() {
+        XCTAssertEqual(PracticeTimeBadge.tint(for: 30), .gray)
+        XCTAssertEqual(PracticeTimeBadge.tint(for: 5 * 60), .green)
+        XCTAssertEqual(PracticeTimeBadge.tint(for: 20 * 60), .yellow)
+        XCTAssertEqual(PracticeTimeBadge.tint(for: 45 * 60), .orange)
+        XCTAssertEqual(PracticeTimeBadge.tint(for: 3 * 3600), .red)
+    }
+
+    func testPracticeTimeBadgeShowsOneRoundedDownUnit() {
+        let ko = Locale(identifier: "ko")
+        XCTAssertEqual(PracticeTimeBadge.compactTitle(for: 45, locale: ko), "45초")
+        XCTAssertEqual(PracticeTimeBadge.compactTitle(for: 34 * 60 + 50, locale: ko), "34분")
+        XCTAssertEqual(PracticeTimeBadge.compactTitle(for: 95 * 60 + 59, locale: ko), "1시간")
+        XCTAssertEqual(PracticeTimeBadge.compactTitle(for: 9 * 3600 + 7 * 60, locale: Locale(identifier: "en")), "9h")
+    }
+
     func testIdsAreUnique() {
         let ids = RudimentLibrary.all.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
@@ -115,6 +153,70 @@ final class SequencerTests: XCTestCase {
             }
         }
         return result
+    }
+
+    func testClickAccentsPackWrapAndRoundTrip() throws {
+        var accents = ClickAccents(barBeats: 4, levels: [.strong, .soft, .mute, .normal])
+        XCTAssertEqual((0..<4).map { accents[$0] }, [.strong, .soft, .mute, .normal])
+        XCTAssertEqual(accents[5], .normal)   // beats past the given levels are normal
+        accents[9] = .mute                     // eight stored beats, so 9 is beat 1
+        XCTAssertEqual(accents[1], .mute)
+        XCTAssertEqual(ClickAccents(barBeats: 9).barBeats, 0)   // unknown lengths follow the cycle
+        XCTAssertEqual(accents.barBeat(cycleBeat: 1, beatsBefore: 6), 3)
+        XCTAssertEqual(ClickAccents().barBeat(cycleBeat: 1, beatsBefore: 6), 1)
+        XCTAssertEqual(ClickLevel.mute.next, .strong)
+        let decoded = try JSONDecoder().decode(ClickAccents.self, from: JSONEncoder().encode(accents))
+        XCTAssertEqual(decoded, accents)
+    }
+
+    func testSubdivisionPatterns() {
+        func clicked(_ s: Subdivision) -> [Int] { (0..<s.slots).filter(s.clicks) }
+        XCTAssertEqual(clicked(.quarters), [0])
+        XCTAssertEqual(clicked(.eighths), [0, 1])
+        XCTAssertEqual(clicked(.offbeats), [1])
+        XCTAssertEqual(clicked(.triplets), [0, 1, 2])
+        XCTAssertEqual(clicked(.shuffle), [0, 2])
+        XCTAssertEqual(clicked(.sixteenths), [0, 1, 2, 3])
+        XCTAssertEqual(clicked(.sixteenthOffbeats), [1, 3])
+        XCTAssertEqual(clicked(.sextuplets), [0, 1, 2, 3, 4, 5])
+        XCTAssertTrue(Subdivision.allCases.allSatisfy { Timing.ticksPerBeat % $0.slots == 0 })
+    }
+
+    func testMetronomeFollowsBeatAccentsAndSubdivisions() throws {
+        let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 1 })   // two beats per cycle
+        // A three-beat bar over a two-beat cycle: strong, soft, muted, strong, ...
+        var bar = makeCore(rudiment, bpm: 120) {
+            $0.mix.drumOn = false
+            $0.mix.clickAccents = ClickAccents(barBeats: 3, levels: [.strong, .soft, .mute])
+        }
+        bar.start()
+        let signal = render(&bar, seconds: 3.2)
+        let clicks = onsets(signal, gap: 2_000)
+        let beat = 24_000   // samples per beat at 120 BPM
+        // Beats 0, 1, 3, 4: the muted third beat of each bar leaves a gap of two beats.
+        XCTAssertGreaterThanOrEqual(clicks.count, 4)
+        let gaps = zip(clicks, clicks.dropFirst()).map { ($1 - $0 + beat / 2) / beat }
+        XCTAssertEqual(Array(gaps.prefix(3)), [1, 2, 1])
+        // The soft beat is quieter than the strong one by its gain.
+        func peak(at start: Int) -> Float { signal[start..<min(signal.count, start + 2_000)].map(abs).max() ?? 0 }
+        XCTAssertEqual(Double(peak(at: clicks[1]) / peak(at: clicks[0])), 0.45, accuracy: 0.08)
+
+        // Triplets click three times per beat; offbeats only halfway through it.
+        var triplets = makeCore(rudiment, bpm: 60) { $0.mix.drumOn = false; $0.mix.subdivision = .triplets }
+        triplets.start()
+        let tripletClicks = onsets(render(&triplets, seconds: 1.2), gap: 2_000)
+        XCTAssertGreaterThanOrEqual(tripletClicks.count, 3)
+        XCTAssertEqual(Double(tripletClicks[1] - tripletClicks[0]), 16_000, accuracy: 2)
+        XCTAssertEqual(Double(tripletClicks[2] - tripletClicks[1]), 16_000, accuracy: 2)
+
+        var offbeats = makeCore(rudiment, bpm: 60) { $0.mix.drumOn = false; $0.mix.subdivision = .offbeats }
+        offbeats.start()
+        let offbeatClicks = onsets(render(&offbeats, seconds: 2.2), gap: 2_000)
+        var quarters = makeCore(rudiment, bpm: 60) { $0.mix.drumOn = false }
+        quarters.start()
+        let beatClicks = onsets(render(&quarters, seconds: 2.2), gap: 2_000)
+        XCTAssertEqual(Double(offbeatClicks[0] - beatClicks[0]), 24_000, accuracy: 2)
+        XCTAssertEqual(Double(offbeatClicks[1] - offbeatClicks[0]), 48_000, accuracy: 2)
     }
 
     func testMetronomeClicksAreSampleAccurate() throws {
@@ -415,6 +517,25 @@ final class ChallengeEngineTests: XCTestCase {
 }
 
 final class SettingsCompatibilityTests: XCTestCase {
+    func testOldAccentAndSubdivisionSwitchesCarryOver() throws {
+        let old = #"{"accentFirstBeat":false,"subdivisionClicks":true}"#
+        let migrated = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(migrated.clickAccents, ClickAccents(levels: [.normal]))
+        XCTAssertEqual(migrated.subdivision, .eighths)
+        let fresh = try JSONDecoder().decode(PracticeSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(fresh.clickAccents, ClickAccents())
+        XCTAssertEqual(fresh.subdivision, .quarters)
+        XCTAssertFalse(fresh.pedal.enabled)
+
+        var custom = PracticeSettings()
+        custom.clickAccents = ClickAccents(barBeats: 3, levels: [.strong, .soft, .mute])
+        custom.subdivision = .shuffle
+        custom.pedal.enabled = true
+        custom.pedal.right = .nextRudiment
+        let back = try JSONDecoder().decode(PracticeSettings.self, from: JSONEncoder().encode(custom))
+        XCTAssertEqual(back, custom)
+    }
+
     func testOldSettingsDecodeWithDefaultsForNewKeys() throws {
         let old = #"{"drumSoundOn":false,"metronomeVolume":0.3,"countInBeats":2}"#
         let settings = try JSONDecoder().decode(PracticeSettings.self, from: Data(old.utf8))
@@ -595,10 +716,25 @@ final class RealtimeBridgeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(bridge.publishedState().nextPatternIndex, 0)
     }
 
+    func testDelayedTriggerWaitsItsTurn() {
+        let bridge = makeBridge()
+        render(bridge, buffers: 1)
+        bridge.send(.trigger(sound: SoundID.snareRight.rawValue, gain: 1, pan: 0, delay: 600))
+        var left = [Float](repeating: 0, count: 1_024)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                bridge.render(frames: 1_024, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: nil)
+            }
+        }
+        XCTAssertEqual(left.prefix(600).map(abs).max() ?? 1, 0)
+        XCTAssertGreaterThan(left.suffix(from: 600).prefix(64).map(abs).max() ?? 0, 0.01)
+    }
+
     func testTriggerPlaysAtOnceEvenWhileStopped() {
         let bridge = makeBridge()
         render(bridge, buffers: 1)
-        bridge.send(.trigger(sound: GameSound.pad(.left).sound.rawValue, gain: 1, pan: GameSound.pad(.left).pan))
+        bridge.send(.trigger(sound: GameSound.pad(.left).sound.rawValue, gain: 1, pan: GameSound.pad(.left).pan, delay: 0))
         var left = [Float](repeating: 0, count: 256)
         var right = left
         left.withUnsafeMutableBufferPointer { l in
@@ -611,7 +747,7 @@ final class RealtimeBridgeTests: XCTestCase {
         XCTAssertFalse(bridge.publishedState().isRunning)
 
         // Starting cuts a sound still ringing (a result fanfare before a retry); the count-in comes later.
-        bridge.send(.trigger(sound: GameSound.fullCombo.sound.rawValue, gain: 1, pan: 0))
+        bridge.send(.trigger(sound: GameSound.fullCombo.sound.rawValue, gain: 1, pan: 0, delay: 0))
         render(bridge, buffers: 1, frames: 256)
         bridge.send(.setPatterns([SequencerPattern(RudimentLibrary.all[0])], index: 0, generation: 1, refreshRandom: false))
         bridge.send(.start(seed: nil))
@@ -643,21 +779,29 @@ final class RealtimeBridgeTests: XCTestCase {
         bridge.send(.setPatterns([SequencerPattern(rudiment)], index: 0, generation: 1, refreshRandom: false))
         var mix = MixSettings()
         mix.groove = .funk
-        mix.subdivisionClicks = true
+        mix.subdivision = .sixteenths
+        mix.clickAccents = ClickAccents(barBeats: 3, levels: [.strong, .soft, .mute])
         bridge.send(.setMix(mix, mix.groove.groove))
         bridge.send(.setConfig(SequencerConfig(autoFlipEvery: 1, randomEvery: 0, countInBeats: 0, logExpected: true)))
         bridge.send(.setBPM(240))
         bridge.send(.start(seed: 1))
         render(bridge, buffers: 400, host: 10)     // warm up and fill the expected-note buffers
-        var before = malloc_statistics_t()
-        malloc_zone_statistics(nil, &before)
-        render(bridge, buffers: 2_000, host: 20)   // ~21 s of dense audio
-        var after = malloc_statistics_t()
-        malloc_zone_statistics(nil, &after)
-        // The statistics are process-wide, so other threads (XCTest, background file writes) add a
-        // few blocks (3–7 observed). This run renders ~40 bars, so even one leak per bar fails.
-        XCTAssertLessThan(Int(after.blocks_in_use) - Int(before.blocks_in_use), 20)
-        XCTAssertLessThan(Int(after.size_in_use) - Int(before.size_in_use), 8 * 1024)
+        // Two windows of ~21 s of dense audio each. The statistics are process-wide, so other threads
+        // (XCTest, background file writes) add a few blocks (3–7 observed), and a fresh process sometimes
+        // makes a one-off burst of ~50 in one window. A leak shows up in both windows; the smaller growth
+        // is the render path's. Each window renders ~40 bars, so even one leak per bar fails.
+        var growth: [(blocks: Int, bytes: Int)] = []
+        for window in 0..<2 {
+            var before = malloc_statistics_t()
+            malloc_zone_statistics(nil, &before)
+            render(bridge, buffers: 2_000, host: 20 + Double(window) * 30)
+            var after = malloc_statistics_t()
+            malloc_zone_statistics(nil, &after)
+            growth.append((Int(after.blocks_in_use) - Int(before.blocks_in_use),
+                           Int(after.size_in_use) - Int(before.size_in_use)))
+        }
+        // One window has to stay under both limits; minima taken separately could come from different ones.
+        XCTAssertTrue(growth.contains { $0.blocks < 20 && $0.bytes < 8 * 1024 }, "heap growth per window: \(growth)")
     }
 
     func testRenderNeverWaitsForTheMainThread() throws {

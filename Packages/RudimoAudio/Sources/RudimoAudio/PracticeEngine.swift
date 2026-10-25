@@ -230,20 +230,51 @@ public final class PracticeEngine: @unchecked Sendable {
     /// Plays a game sound right away. While stopped (the result screen) the I/O unit runs just long
     /// enough to play it, then pauses again.
     public func play(_ sound: GameSound) {
+        // Effects stay quiet once headphones came out, like the sequencer does.
+        guard transportRunning || !headphonesRemoved else { return }
+        fire([(sound.sound, sound.gain, sound.pan, 0)], seconds: sound.seconds)
+    }
+
+    /// Plays one stroke the way the sequencer would: its grace notes from the other hand first, then the
+    /// stroke, louder when accented. For the notation legend; the user asked for it, so it plays even
+    /// after headphones came out.
+    public func preview(_ stroke: Stroke) {
+        let hand = stroke.hand
+        let main: SoundID = stroke.ornament == .buzz ? (hand == .right ? .buzzRight : .buzzLeft)
+            : (hand == .right ? .snareRight : .snareLeft)
+        let pan: Float = hand == .right ? 0.3 : -0.3
+        // How long before the stroke each grace note falls, as in `SequencerCore.scheduleCycle`.
+        let graces: [(lead: Double, gain: Float)] = switch stroke.ornament {
+        case .flam: [(SequencerCore.flamGraceSeconds, 0.3)]
+        case .drag: [(SequencerCore.dragGraceSeconds.0, 0.27), (SequencerCore.dragGraceSeconds.1, 0.27)]
+        case .none, .buzz: []
+        }
+        let first = graces.map(\.lead).max() ?? 0
+        let graceSound: SoundID = hand.flipped == .right ? .snareRight : .snareLeft
+        var hits: [(sound: SoundID, gain: Float, pan: Float, delay: Int)] = graces.map {
+            (graceSound, $0.gain * 0.9, -pan, Int(((first - $0.lead) * sampleRate).rounded()))
+        }
+        hits.append((main, (stroke.accent ? 1 : 0.5) * 0.9, pan, Int((first * sampleRate).rounded())))
+        fire(hits, seconds: first + 0.3)
+    }
+
+    /// Sends one-shot sounds (sample id, gain, pan, delay in samples). While stopped, the I/O unit runs
+    /// for `seconds` plus a margin, unless a later sound or playback starting needs it longer.
+    private func fire(_ hits: [(sound: SoundID, gain: Float, pan: Float, delay: Int)], seconds: Double) {
         if !transportRunning {
-            guard !headphonesRemoved else { return }
             try? AVAudioSession.sharedInstance().setActive(true)
             guard engine.isRunning || (try? engine.start()) != nil else { return }
             effectRun += 1
             let run = effectRun
-            DispatchQueue.main.asyncAfter(deadline: .now() + sound.seconds + 0.2) { [weak self] in
-                // A later effect or the sequencer starting keeps the engine running.
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.2) { [weak self] in
                 guard let self, run == effectRun, !transportRunning else { return }
                 engine.pause()
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }
-        bridge.send(.trigger(sound: sound.sound.rawValue, gain: sound.gain, pan: sound.pan))
+        for hit in hits {
+            bridge.send(.trigger(sound: hit.sound.rawValue, gain: hit.gain, pan: hit.pan, delay: hit.delay))
+        }
     }
 
     // MARK: Configuration

@@ -22,8 +22,15 @@ struct SettingsView: View {
                         ForEach(MetronomeSound.allCases) { Text($0.title).tag($0) }
                     }
                     LabeledSlider(title: String(localized: "메트로놈 볼륨"), value: $controller.settings.metronomeVolume)
-                    Toggle(String(localized: "첫 박 악센트"), isOn: $controller.settings.accentFirstBeat)
-                    Toggle(String(localized: "8분음표 서브디비전 클릭"), isOn: $controller.settings.subdivisionClicks)
+                    NavigationLink {
+                        ClickAccentsEditor(accents: $controller.settings.clickAccents)
+                    } label: {
+                        LabeledContent(String(localized: "박 강세"),
+                                       value: ClickAccentsEditor.barTitle(controller.settings.clickAccents.barBeats))
+                    }
+                    Picker(String(localized: "서브디비전"), selection: $controller.settings.subdivision) {
+                        ForEach(Subdivision.allCases) { Text($0.title).tag($0) }
+                    }
                 }
 
                 Section {
@@ -140,6 +147,22 @@ struct SettingsView: View {
                     Toggle(String(localized: "게임 효과음"), isOn: $controller.settings.gameSounds)
                 } footer: {
                     Text(String(localized: "챌린지에서 화면 패드를 칠 때 타격음을 내고, 결과 화면의 등급 · 별 · 레벨 업에 효과음을 붙여요."))
+                }
+
+                Section {
+                    Toggle(String(localized: "페달 모드"), isOn: $controller.settings.pedal.enabled)
+                    Picker(String(localized: "왼쪽 페달 (← ↑ Page Up)"), selection: $controller.settings.pedal.left) {
+                        ForEach(PedalAction.allCases) { Text($0.title).tag($0) }
+                    }
+                    .disabled(!controller.settings.pedal.enabled)
+                    Picker(String(localized: "오른쪽 페달 (→ ↓ Page Down)"), selection: $controller.settings.pedal.right) {
+                        ForEach(PedalAction.allCases) { Text($0.title).tag($0) }
+                    }
+                    .disabled(!controller.settings.pedal.enabled)
+                } header: {
+                    Text(String(localized: "페달"))
+                } footer: {
+                    Text(String(localized: "블루투스 페이지 넘김 페달로 손을 떼지 않고 조작해요. 켜 두면 연습 화면에서 화살표와 Page Up / Down 키를 페달로 써요. 챌린지 중에는 쉬어요."))
                 }
 
                 Section {
@@ -295,11 +318,17 @@ enum AppLinks {
 // MARK: - Legend
 
 struct LegendView: View {
+    @Environment(PracticeController.self) private var controller
+
     var body: some View {
         List {
-            Section(String(localized: "손")) {
+            Section {
                 legendRow(Stroke(tick: 0, hand: .right), String(localized: "오른손 스트로크 (파란색)"))
                 legendRow(Stroke(tick: 0, hand: .left), String(localized: "왼손 스트로크 (주황색)"))
+            } header: {
+                Text(String(localized: "손"))
+            } footer: {
+                Text(String(localized: "기호를 누르면 소리를 들을 수 있어요."))
             }
             Section(String(localized: "표현")) {
                 legendRow(Stroke(tick: 0, hand: .right, accent: true), String(localized: "악센트: 더 크게, 높은 스틱 높이에서"))
@@ -324,25 +353,42 @@ struct LegendView: View {
                 Label(String(localized: "사다리: 정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 +\(PracticeController.ladderStep) BPM 단계가 열립니다"), systemImage: "stairs")
                 Label(String(localized: "마이크 입력: 실제 패드 타격을 감지해 타이밍만 채점해요 (손 구분 없음)"), systemImage: "mic")
             }
-            Section(String(localized: "키보드 단축키 (iPad)")) {
+            Section {
                 LabeledContent(String(localized: "재생 / 정지"), value: "Space")
                 LabeledContent(String(localized: "템포 ±1"), value: "⌘↑ / ⌘↓")
                 LabeledContent(String(localized: "템포 ±5"), value: "⇧⌘↑ / ⇧⌘↓")
                 LabeledContent(String(localized: "탭 템포"), value: "⌘T")
                 LabeledContent(String(localized: "좌우 전환"), value: "⌘F")
                 LabeledContent(String(localized: "챌린지 패드"), value: String(localized: "F · D (왼손) / J · K (오른손)"))
+                LabeledContent(String(localized: "페달 모드"), value: "← ↑ Page Up / → ↓ Page Down")
+            } header: {
+                Text(String(localized: "키보드 단축키"))
+            } footer: {
+                Text(String(localized: "iPhone과 iPad에 연결한 키보드나 페달에서 쓸 수 있어요. 페달 동작은 설정에서 고를 수 있어요."))
             }
         }
         .navigationTitle(String(localized: "기호 설명"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Tapping a symbol plays it, so a beginner hears what a flam or a drag sounds like.
     private func legendRow(_ stroke: Stroke, _ text: String) -> some View {
-        HStack(spacing: 16) {
-            StrokeGlyph(stroke: stroke, size: 28)
-                .frame(width: 64)
-            Text(text)
+        Button {
+            controller.previewStroke(stroke)
+        } label: {
+            HStack(spacing: 16) {
+                StrokeGlyph(stroke: stroke, size: 28)
+                    .frame(width: 64)
+                // Color.primary, not .primary: inside a button the hierarchical style resolves to the tint.
+                Text(text)
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 0)
+                Image(systemName: "speaker.wave.2")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
         }
+        .accessibilityHint(String(localized: "누르면 소리를 들려줘요"))
     }
 }
 

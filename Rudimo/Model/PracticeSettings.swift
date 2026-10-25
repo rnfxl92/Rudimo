@@ -84,6 +84,47 @@ struct GapClickSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// What a foot pedal does. Page-turner pedals send arrow or Page Up/Down keys.
+enum PedalAction: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none, playStop, tempoUp, tempoDown, tempoUp5, tempoDown5, tapTempo, nextRudiment, previousRudiment, flip
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: String(localized: "없음")
+        case .playStop: String(localized: "재생 / 정지")
+        case .tempoUp: String(localized: "템포 +1")
+        case .tempoDown: String(localized: "템포 −1")
+        case .tempoUp5: String(localized: "템포 +5")
+        case .tempoDown5: String(localized: "템포 −5")
+        case .tapTempo: String(localized: "탭 템포")
+        case .nextRudiment: String(localized: "다음 루디먼트")
+        case .previousRudiment: String(localized: "이전 루디먼트")
+        case .flip: String(localized: "좌우 전환")
+        }
+    }
+}
+
+/// Pedal mode: plain arrow and Page Up/Down keys drive the practice screen instead of moving focus.
+struct PedalSettings: Codable, Equatable, Sendable {
+    var enabled = false
+    /// ← ↑ Page Up: the left pedal of a two-pedal page turner.
+    var left: PedalAction = .playStop
+    /// → ↓ Page Down.
+    var right: PedalAction = .tempoUp
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey { case enabled, left, right }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? enabled
+        left = (try? c.decodeIfPresent(PedalAction.self, forKey: .left)) ?? left
+        right = (try? c.decodeIfPresent(PedalAction.self, forKey: .right)) ?? right
+    }
+}
 
 struct RandomSettings: Codable, Equatable, Sendable {
     var enabled = false
@@ -98,8 +139,9 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var metronomeOn = true
     var metronomeSound: MetronomeSound = .click
     var metronomeVolume = 0.8
-    var accentFirstBeat = true
-    var subdivisionClicks = false
+    /// Accent of each beat of a metronome bar.
+    var clickAccents = ClickAccents()
+    var subdivision: Subdivision = .quarters
 
     // Practice
     var handMode: HandMode = .both
@@ -128,6 +170,7 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var micOffsetMs = 0.0
     /// Pad hit sounds during a challenge and the result screen's effects.
     var gameSounds = true
+    var pedal = PedalSettings()
 
     var gapClick = GapClickSettings()
     var notationStyle: NotationStyle = .sticking
@@ -192,13 +235,15 @@ extension RandomSettings {
 
 extension PracticeSettings {
     private enum CodingKeys: String, CodingKey {
-        case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, accentFirstBeat
-        case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
+        case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, clickAccents
+        case subdivision, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
-        case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs, gameSounds
+        case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs, gameSounds, pedal
         case gapClick, notationStyle, highwaySpeed, routineTempoPercent
         case reminderEnabled, reminderHour, reminderMinute
     }
+
+    private enum LegacyKeys: String, CodingKey { case accentFirstBeat, subdivisionClicks }
 
     /// Tolerant decoding: settings saved by older versions keep their values and new keys get defaults.
     init(from decoder: Decoder) throws {
@@ -212,8 +257,17 @@ extension PracticeSettings {
         load(.metronomeOn, into: &metronomeOn)
         load(.metronomeSound, into: &metronomeSound)
         load(.metronomeVolume, into: &metronomeVolume)
-        load(.accentFirstBeat, into: &accentFirstBeat)
-        load(.subdivisionClicks, into: &subdivisionClicks)
+        load(.clickAccents, into: &clickAccents)
+        load(.subdivision, into: &subdivision)
+        // Settings from before the accent editor: a first-beat accent switch and an 8th-note click switch.
+        if let legacy = try? decoder.container(keyedBy: LegacyKeys.self) {
+            if !c.contains(.clickAccents), (try? legacy.decodeIfPresent(Bool.self, forKey: .accentFirstBeat)) == false {
+                clickAccents = ClickAccents(levels: [.normal])
+            }
+            if !c.contains(.subdivision), (try? legacy.decodeIfPresent(Bool.self, forKey: .subdivisionClicks)) == true {
+                subdivision = .eighths
+            }
+        }
         load(.handMode, into: &handMode)
         load(.countInBeats, into: &countInBeats)
         load(.autoFlipEvery, into: &autoFlipEvery)
@@ -231,6 +285,7 @@ extension PracticeSettings {
         load(.micEchoCancellation, into: &micEchoCancellation)
         load(.micOffsetMs, into: &micOffsetMs)
         load(.gameSounds, into: &gameSounds)
+        load(.pedal, into: &pedal)
         load(.gapClick, into: &gapClick)
         load(.notationStyle, into: &notationStyle)
         load(.highwaySpeed, into: &highwaySpeed)
@@ -248,8 +303,8 @@ extension MixSettings {
         drumVolume = Float(settings.drumVolume)
         metronomeOn = settings.metronomeOn
         metronomeVolume = Float(settings.metronomeVolume)
-        accentFirstBeat = settings.accentFirstBeat
-        subdivisionClicks = settings.subdivisionClicks
+        clickAccents = settings.clickAccents
+        subdivision = settings.subdivision
         handMode = settings.handMode
         groove = settings.groove
         backingVolume = Float(settings.backingVolume)

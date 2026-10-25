@@ -384,6 +384,46 @@ final class PracticeController {
         engine?.play(sound)
     }
 
+    /// Lets the notation legend sound out one symbol.
+    func previewStroke(_ stroke: Stroke) {
+        let engine = isPlaying ? engine : makeEngineIfNeeded(microphone: nil)
+        engine?.preview(stroke)
+    }
+
+    /// What a foot pedal (or a key mapped to one) does.
+    func perform(_ action: PedalAction) {
+        // A challenge or the latency calibration owns the transport.
+        guard gameMode == nil else { return }
+        switch action {
+        case .none: break
+        case .playStop: togglePlay()
+        case .tempoUp: nudgeTempo(1)
+        case .tempoDown: nudgeTempo(-1)
+        case .tempoUp5: nudgeTempo(5)
+        case .tempoDown5: nudgeTempo(-5)
+        case .tapTempo: tapTempo()
+        case .nextRudiment: selectAdjacentRudiment(1)
+        case .previousRudiment: selectAdjacentRudiment(-1)
+        case .flip: flipped.toggle()
+        }
+    }
+
+    /// Steps through the library in its listed order, wrapping around. Does nothing while a routine is
+    /// selected, since a routine sets its own rudiments.
+    func selectAdjacentRudiment(_ offset: Int) {
+        guard selectedRoutine == nil, gameMode == nil,
+              let id = Self.adjacentID(in: library.allRudiments.map(\.id), from: selectedID, offset: offset)
+        else { return }
+        selectedID = id
+    }
+
+    /// The id `offset` places away from `current`, wrapping around; from no selection, the first or last.
+    nonisolated static func adjacentID(in ids: [String], from current: String?, offset: Int) -> String? {
+        guard !ids.isEmpty else { return nil }
+        let index = ids.firstIndex { $0 == current } ?? (offset > 0 ? -1 : 0)
+        return ids[((index + offset) % ids.count + ids.count) % ids.count]
+    }
+
     /// Merge window for microphone hits: just under half the shortest note spacing of the pattern
     /// at this tempo, so grace notes still merge but fast doubles and 32nds stay separate.
     func microphoneClusterGap() -> Double {
@@ -663,7 +703,8 @@ final class PracticeController {
             mix.drumOn = false
             mix.metronomeOn = true
             mix.groove = .off
-            mix.accentFirstBeat = false
+            mix.clickAccents = ClickAccents(levels: [.normal])
+            mix.subdivision = .quarters
         }
         // Games run the plain rudiment for a fixed length with a count-in.
         var accel = settings.accel
