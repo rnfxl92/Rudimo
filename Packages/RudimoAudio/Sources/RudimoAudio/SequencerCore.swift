@@ -17,8 +17,8 @@ public struct MixSettings: Sendable, Equatable {
     public var drumVolume: Float = 0.9
     public var metronomeOn = true
     public var metronomeVolume: Float = 0.8
-    public var accentFirstBeat = true
-    public var subdivisionClicks = false
+    public var clickAccents = ClickAccents()
+    public var subdivision: Subdivision = .quarters
     public var handMode: HandMode = .both
     public var groove: GrooveStyle = .off
     public var backingVolume: Float = 0.7
@@ -588,10 +588,10 @@ public struct SequencerCore {
         for i in voices.indices { voices[i].active = false }
     }
 
-    /// Starts `sound` at the beginning of the next rendered buffer, running or not.
-    mutating func triggerNow(sound: Int, gain: Float, pan: Float) {
+    /// Starts `sound` `delay` samples into the next rendered buffer (or later), running or not.
+    mutating func triggerNow(sound: Int, gain: Float, pan: Float, delay: Int = 0) {
         guard samples.indices.contains(sound) else { return }
-        enqueue(Trigger(time: now, sound: sound, gain: gain, pan: pan))
+        enqueue(Trigger(time: now + Int64(max(0, delay)), sound: sound, gain: gain, pan: pan))
     }
 
     /// Re-picks the upcoming random rudiment (e.g. after the pool changed).
@@ -874,14 +874,21 @@ public struct SequencerCore {
         }
 
         if mix.metronomeOn && !gap {
+            let subdivision = mix.subdivision
+            // Without a click on the beat itself (offbeat patterns) the offbeats get the plain click.
+            let offbeatSound: SoundID = subdivision.clicks(0) ? .metronomeSub : .metronome
             for beat in 0..<pattern.beats {
+                let level = mix.clickAccents[mix.clickAccents.barBeat(cycleBeat: beat, beatsBefore: beatCounter)]
+                // A muted beat is silent, subdivisions included.
+                guard let click = level.click else { continue }
                 let beatTick = Double(beat * Timing.ticksPerBeat)
-                let accent = mix.accentFirstBeat && beat == 0
-                enqueue(Trigger(time: time(beatTick), sound: accent ? .metronomeAccent : .metronome,
-                                gain: mix.metronomeVolume, pan: 0))
-                if mix.subdivisionClicks {
-                    enqueue(Trigger(time: time(beatTick + Double(Timing.ticksPerBeat / 2)), sound: .metronomeSub,
-                                    gain: mix.metronomeVolume, pan: 0))
+                for slot in 0..<subdivision.slots where subdivision.clicks(slot) {
+                    let tick = beatTick + Double(slot * Timing.ticksPerBeat / subdivision.slots)
+                    if slot == 0 {
+                        enqueue(Trigger(time: time(tick), sound: click.sound, gain: mix.metronomeVolume * click.gain, pan: 0))
+                    } else {
+                        enqueue(Trigger(time: time(tick), sound: offbeatSound, gain: mix.metronomeVolume * click.gain, pan: 0))
+                    }
                 }
             }
         }

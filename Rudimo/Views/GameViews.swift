@@ -143,6 +143,108 @@ struct KeyboardPads: UIViewRepresentable {
     }
 }
 
+/// Pedal mode outside challenges: ← ↑ Page Up act as the left pedal and → ↓ Page Down as the right one,
+/// which is what two-pedal page turners send. Unlike `KeyboardPads` it stays on for a whole session, so it
+/// keeps the keyboard focus in step with the screen: it lets go while a sheet or alert is up (their keys
+/// are theirs) and takes it back once nothing covers the screen, but never from a text field such as the
+/// library search. Keys with modifiers (⌘↑ is tempo +1) and every other key pass on.
+struct PedalKeys: UIViewRepresentable {
+    var isActive: Bool
+    let onPedal: (_ left: Bool) -> Void
+
+    func makeUIView(context: Context) -> PedalView {
+        PedalView()
+    }
+
+    func updateUIView(_ view: PedalView, context: Context) {
+        view.onPedal = onPedal
+        view.isActive = isActive
+    }
+
+    final class PedalView: UIView {
+        var onPedal: ((Bool) -> Void)?
+        var isActive = false {
+            didSet { if isActive != oldValue { updateFocus() } }
+        }
+        /// UIKit posts nothing when a sheet comes or goes, or when another responder takes the focus, so
+        /// the focus is checked twice a second while pedal mode is on and the view is on screen.
+        private var focusTimer: Timer?
+
+        override var canBecomeFirstResponder: Bool { isActive }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateFocus()
+        }
+
+        private func updateFocus() {
+            let watch = isActive && window != nil
+            if watch, focusTimer == nil {
+                focusTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.syncFocus() }
+                }
+            } else if !watch {
+                focusTimer?.invalidate()
+                focusTimer = nil
+            }
+            // Becoming first responder only works once the view is in a window.
+            DispatchQueue.main.async { [weak self] in self?.syncFocus() }
+        }
+
+        /// True when pedals may act: on, in a window and not under a sheet or alert.
+        private var eligible: Bool {
+            guard isActive, let window else { return false }
+            return window.rootViewController?.presentedViewController == nil
+        }
+
+        private func syncFocus() {
+            if eligible {
+                // Not from a text field, nor from a transport bar still on screen during a transition.
+                let current = UIResponder.current
+                if !isFirstResponder, !(current is UITextInput), !(current is PedalView) { becomeFirstResponder() }
+            } else if isFirstResponder {
+                resignFirstResponder()
+            }
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            // A sheet can come up between two focus checks (the challenge result does by itself).
+            guard eligible else {
+                super.pressesBegan(presses, with: event)
+                return
+            }
+            var unhandled = Set<UIPress>()
+            for press in presses {
+                guard let key = press.key, key.modifierFlags.isDisjoint(with: [.command, .control, .alternate, .shift]) else {
+                    unhandled.insert(press)
+                    continue
+                }
+                switch key.keyCode {
+                case .keyboardLeftArrow, .keyboardUpArrow, .keyboardPageUp: onPedal?(true)
+                case .keyboardRightArrow, .keyboardDownArrow, .keyboardPageDown: onPedal?(false)
+                default: unhandled.insert(press)
+                }
+            }
+            if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+        }
+    }
+}
+
+private extension UIResponder {
+    private static weak var found: UIResponder?
+
+    /// The first responder of the key window, if any: an action sent to no target goes to it.
+    static var current: UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(captureFirstResponder(_:)), to: nil, from: nil, for: nil)
+        return found
+    }
+
+    @objc func captureFirstResponder(_ sender: Any?) {
+        UIResponder.found = self
+    }
+}
+
 // MARK: - Microphone
 
 /// Shown instead of the tap pads when the microphone judges the hits.

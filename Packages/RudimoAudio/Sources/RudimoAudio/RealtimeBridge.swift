@@ -13,8 +13,9 @@ enum EngineCommand {
     case setRoutine([RoutineStepPlan])
     case start(seed: UInt64?)
     case stop
-    /// Plays a sound at the start of the next buffer, outside the sequence (pad hits, game effects).
-    case trigger(sound: Int, gain: Float, pan: Float)
+    /// Plays a sound `delay` samples after the start of the next buffer, outside the sequence (pad hits,
+    /// game effects, stroke previews).
+    case trigger(sound: Int, gain: Float, pan: Float, delay: Int)
 }
 
 /// Heap values the audio thread replaced. They travel back to the main thread to be released there,
@@ -131,8 +132,8 @@ final class RealtimeBridge: @unchecked Sendable {
             context.core.start(seed: seed)
         case .stop:
             context.core.stop()
-        case .trigger(let sound, let gain, let pan):
-            context.core.triggerNow(sound: sound, gain: gain, pan: pan)
+        case .trigger(let sound, let gain, let pan, let delay):
+            context.core.triggerNow(sound: sound, gain: gain, pan: pan, delay: delay)
         }
     }
 

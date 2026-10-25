@@ -574,5 +574,11 @@ struct TransportBar: View {
         .padding(.horizontal, large ? 32 : 16)
         .padding(.vertical, short ? 4 : 10)
         .background(.bar)
+        // Here rather than on the practice screen, so the pedals also work in a routine.
+        .background {
+            PedalKeys(isActive: controller.settings.pedal.enabled && controller.gameMode == nil) { left in
+                controller.perform(left ? controller.settings.pedal.left : controller.settings.pedal.right)
+            }
+        }
     }
 }

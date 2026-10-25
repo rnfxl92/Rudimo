@@ -8,9 +8,18 @@ struct LibraryView: View {
     @Binding var sheet: SheetKind?
     @State private var query = ""
     @State private var pendingDelete: Rudiment?
+    @AppStorage("librarySort") private var sort: LibrarySort = .standard
 
     private var filtered: [Rudiment] {
-        let all = library.allRudiments
+        var all = library.allRudiments
+        if sort == .leastPracticed {
+            // Stable, so equally practised rudiments keep the library order.
+            all = all.enumerated().sorted {
+                let a = library.stats(for: $0.element.id).practiceSeconds
+                let b = library.stats(for: $1.element.id).practiceSeconds
+                return a != b ? a < b : $0.offset < $1.offset
+            }.map(\.element)
+        }
         guard !query.isEmpty else { return all }
         return all.filter {
             $0.name.localizedCaseInsensitiveContains(query)
@@ -64,6 +73,10 @@ struct LibraryView: View {
                     Label(String(localized: "새 루디먼트"), systemImage: "square.and.pencil")
                 }
                 Menu {
+                    Picker(String(localized: "정렬"), selection: $sort) {
+                        ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.menu)
                     Button { sheet = .progress } label: { Label(String(localized: "내 진행 · 배지"), systemImage: "rosette") }
                     Button { sheet = .routineEditor(nil) } label: { Label(String(localized: "새 루틴"), systemImage: "list.bullet.rectangle") }
                     Button { sheet = .stats } label: { Label(String(localized: "연습 기록"), systemImage: "chart.bar") }
@@ -170,10 +183,18 @@ struct LibraryView: View {
                 Text(rudiment.displayName)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
-                Text(rudiment.stickingText)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                // The time badge shares the sticking line, which may truncate, so the name keeps its room.
+                HStack(spacing: 6) {
+                    Text(rudiment.stickingText)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if stats.practiceSeconds >= 1 {
+                        PracticeTimeBadge(seconds: stats.practiceSeconds)
+                            .fixedSize()
+                    }
+                }
             }
             Spacer(minLength: 4)
             if let stars = stats.bestStars, stars > 0 {
@@ -233,6 +254,58 @@ struct LibraryView: View {
         copy.category = .custom
         copy.subdivision = RudimentEditorModel.bestSubdivision(for: rudiment.strokes)
         return copy
+    }
+}
+
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case standard, leastPracticed
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: String(localized: "기본 순서")
+        case .leastPracticed: String(localized: "덜 연습한 순")
+        }
+    }
+}
+
+/// A rudiment's practice time, tinted from grey (barely touched) through green and yellow to red
+/// (hours of work), so neglected rudiments stand out in the list.
+struct PracticeTimeBadge: View {
+    let seconds: Double
+
+    /// Upper bounds in seconds for each tint, then red beyond the last.
+    nonisolated static func tint(for seconds: Double) -> Color {
+        switch seconds {
+        case ..<60: .gray
+        case ..<600: .green
+        case ..<1800: .yellow
+        case ..<3600: .orange
+        default: .red
+        }
+    }
+
+    /// One rounded-down unit ("34분", "1시간") so the badge fits the narrow iPad sidebar; the tint
+    /// already tells the tier and VoiceOver reads the full time. Spelled in the app's language, which
+    /// can differ from the system's.
+    nonisolated static func compactTitle(for seconds: Double,
+                                         locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")) -> String {
+        Duration.seconds(Int64(seconds)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow,
+                                                         maximumUnitCount: 1, fractionalPart: .hide(rounded: .down))
+            .locale(locale))
+    }
+
+    var body: some View {
+        let tint = Self.tint(for: seconds)
+        Text(Self.compactTitle(for: seconds))
+            .font(.caption2.monospacedDigit().weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.22), in: Capsule())
+            .overlay { Capsule().strokeBorder(tint.opacity(0.6), lineWidth: 1) }
+            .accessibilityLabel(String(localized: "연습 시간 \(formatDuration(seconds))"))
     }
 }
 
