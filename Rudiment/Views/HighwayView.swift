@@ -128,7 +128,8 @@ struct HighwayView: View {
             cycleStart += length
         }
 
-        drawTargets(in: context, geometry: geometry, effects: effects)
+        let pulses = stage && playhead != nil && !reduceMotion
+        drawTargets(in: context, geometry: geometry, effects: effects, beatPulse: pulses ? beatPulse(at: now) : 0)
         // Later notes first, so a closer note is drawn over one it overlaps.
         for note in visibleNotes.reversed() {
             drawNote(note.stroke, in: context, geometry: geometry, center: note.center, passed: note.passed,
@@ -173,6 +174,22 @@ struct HighwayView: View {
                         startPoint: CGPoint(x: glow.midX, y: glow.minY), endPoint: CGPoint(x: glow.midX, y: glow.maxY)))
                 }
             }
+            // Fever: streaks of light rise through the lanes.
+            if effects.fever && !reduceMotion {
+                for k in 0..<6 {
+                    let seed = Double(index * 6 + k)
+                    let x = lane.minX + geometry.laneWidth * (0.1 + 0.8 * Self.noise(seed))
+                    let length = geometry.hitY * (0.12 + 0.12 * Self.noise(seed + 0.5))
+                    let speed = geometry.hitY * (0.5 + 0.5 * Self.noise(seed + 0.25))
+                    let travel = geometry.hitY + length
+                    let top = geometry.hitY - (effects.now * speed + Self.noise(seed + 0.75) * travel)
+                        .truncatingRemainder(dividingBy: travel)
+                    let streak = CGRect(x: x - 1.5, y: top, width: 3, height: length)
+                    context.fill(Path(roundedRect: streak, cornerRadius: 1.5), with: .linearGradient(
+                        Gradient(colors: [Color.orange.opacity(0), Color.yellow.opacity(0.45)]),
+                        startPoint: CGPoint(x: x, y: streak.minY), endPoint: CGPoint(x: x, y: streak.maxY)))
+                }
+            }
             // Outside the stage nothing below names the lanes.
             if !stage {
                 context.draw(Text(hand.rawValue).font(.system(size: large ? 26 : 20, weight: .heavy, design: .rounded))
@@ -210,13 +227,21 @@ struct HighwayView: View {
         }
     }
 
-    /// The hit line with a note-shaped target in each lane, lit when its pad is hit.
-    private func drawTargets(in context: GraphicsContext, geometry: Geometry, effects: Effects) {
+    /// 1 on each beat, fading to 0 before the next, so the hit line throbs with the pulse.
+    private func beatPulse(at tick: Double) -> Double {
+        let beat = Double(Timing.ticksPerBeat)
+        let phase = (tick.truncatingRemainder(dividingBy: beat) + beat).truncatingRemainder(dividingBy: beat) / beat
+        return exp(-phase * 6)
+    }
+
+    /// The hit line with a note-shaped target in each lane, lit when its pad is hit. Its glow swells on
+    /// every beat during a challenge.
+    private func drawTargets(in context: GraphicsContext, geometry: Geometry, effects: Effects, beatPulse: Double) {
         let hitY = geometry.hitY
         let width = geometry.size.width
         let lineColor: Color = effects.fever ? .orange : .white
         context.stroke(Path { $0.move(to: CGPoint(x: 0, y: hitY)); $0.addLine(to: CGPoint(x: width, y: hitY)) },
-                       with: .color(lineColor.opacity(0.25)), lineWidth: 8)
+                       with: .color(lineColor.opacity(0.25 + 0.3 * beatPulse)), lineWidth: 8 + 6 * beatPulse)
         context.stroke(Path { $0.move(to: CGPoint(x: 0, y: hitY)); $0.addLine(to: CGPoint(x: width, y: hitY)) },
                        with: .color(lineColor.opacity(0.9)), lineWidth: 2)
         for hand in [Hand.left, .right] {
@@ -296,6 +321,7 @@ struct HighwayView: View {
             let ring = CGRect(x: laneX - radius, y: hitY - radius * 0.4, width: radius * 2, height: radius * 0.8)
             context.stroke(Path(ellipseIn: ring), with: .color(color.opacity(0.9 * (1 - progress))),
                            lineWidth: grade == .perfect ? 5 : 3)
+            drawSparks(for: event.judgment, in: context, at: CGPoint(x: laneX, y: hitY), age: age)
         }
         guard showsTitle else { return }
         // Hits rise from the line; misses stay small just above it, out of the way of the coming notes.
@@ -324,6 +350,37 @@ struct HighwayView: View {
                     .foregroundStyle((early ? Color.cyan : Color.orange).opacity(fade)),
                   at: CGPoint(x: laneX, y: titleY + (large ? 22 : 19)))
         }
+    }
+}
+
+extension HighwayView {
+    /// Sparks flying up out of a Perfect or Good hit and falling back. Each note scatters them its own
+    /// way, the same on every frame.
+    fileprivate func drawSparks(for judgment: Judgment, in context: GraphicsContext, at origin: CGPoint, age: Double) {
+        let count = judgment.grade == .perfect ? 12 : judgment.grade == .good ? 6 : 0
+        let life = 0.5
+        guard count > 0, !reduceMotion, age < life else { return }
+        let fade = 1 - age / life
+        let scale: CGFloat = large ? 1.3 : 1
+        let seed = Double(judgment.note.cycle * 131 + judgment.note.strokeIndex * 17)
+        let colors: [Color] = judgment.grade == .perfect ? [.green, .yellow, .white] : [.teal, .white]
+        for i in 0..<count {
+            let s = seed + Double(i) * 0.37
+            // Upwards, within 70° of vertical.
+            let angle = -Double.pi / 2 + (Self.noise(s) - 0.5) * 2.4
+            let speed = (140 + 160 * Self.noise(s + 0.11)) * Double(scale)
+            let x = origin.x + CGFloat(cos(angle) * speed * age)
+            let y = origin.y + CGFloat(sin(angle) * speed * age + 0.5 * 700 * age * age)
+            let size = (2.5 + 2.5 * Self.noise(s + 0.23)) * scale
+            context.fill(Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size)),
+                         with: .color(colors[i % colors.count].opacity(fade)))
+        }
+    }
+
+    /// Deterministic pseudo-random value in 0..<1 for effect layouts.
+    fileprivate static func noise(_ x: Double) -> Double {
+        let v = sin(x * 12.9898 + 78.233) * 43_758.5453
+        return v - v.rounded(.down)
     }
 }
 

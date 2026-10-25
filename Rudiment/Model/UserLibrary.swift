@@ -50,8 +50,18 @@ struct ChallengeOutcome: Equatable {
     var analysis = TimingAnalysis()
     var microphone = false
     var rudimentID: String?
+    /// Total XP before this run, and what the run added (daily challenge included).
+    var xpBefore = 0
+    var xpEarned = 0
+    /// Extra taps that counted against accuracy (and broke the combo).
+    var penalizedStrays = 0
 
     var rank: ChallengeRank { ChallengeRank(accuracy: accuracy) }
+
+    private var noteCount: Int { counts.values.reduce(0, +) }
+    /// Every note kept the combo going, and no stray tap broke it (not even one after the last note).
+    var isFullCombo: Bool { noteCount > 0 && maxCombo == noteCount && penalizedStrays == 0 }
+    var isAllPerfect: Bool { isFullCombo && counts[.perfect] == noteCount }
 }
 
 /// User-owned data: custom rudiments and routines, per-rudiment stats, practice time and progress
@@ -310,6 +320,8 @@ final class UserLibrary {
     func recordChallenge(rudimentID: String, outcome: inout ChallengeOutcome, microphone: Bool = false) {
         // Today's goal is derived from the ladder; read it before this run raises the ladder.
         let today = dailyChallenge()
+        outcome.xpBefore = xp
+        defer { outcome.xpEarned = xp - outcome.xpBefore }
         var entry = stats[rudimentID, default: RudimentStats()]
         if outcome.stars > (entry.bestStars ?? 0) {
             entry.bestStars = outcome.stars
@@ -386,6 +398,11 @@ final class UserLibrary {
 
     func dismissCelebration() {
         if !celebrations.isEmpty { celebrations.removeFirst() }
+    }
+
+    /// Drops pending level-up banners; the challenge result shows the level-up itself.
+    func dismissLevelCelebrations() {
+        celebrations.removeAll { if case .level = $0.kind { true } else { false } }
     }
 
     private func addXP(_ amount: Int) {

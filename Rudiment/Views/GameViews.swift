@@ -387,7 +387,19 @@ struct ChallengeResultView: View {
     @State private var revealedStars = 0
     @State private var showRank = false
     @State private var shownScore = 0
+    @State private var showStamp = false
+    /// Level and bar fill shown by the XP bar while it animates from before the run to after it.
+    @State private var shownLevel = 1
+    @State private var levelFill = 0.0
+    @State private var leveledUp = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(outcome: ChallengeOutcome) {
+        self.outcome = outcome
+        let before = Leveling.level(for: outcome.xpBefore)
+        _shownLevel = State(initialValue: before.level)
+        _levelFill = State(initialValue: Double(before.progress) / Double(max(1, before.needed)))
+    }
 
     var body: some View {
         NavigationStack {
@@ -402,6 +414,12 @@ struct ChallengeResultView: View {
                         .padding(.top, 8)
                         .accessibilityLabel(String(localized: "등급 \(outcome.rank.rawValue)"))
                     StarsView(stars: revealedStars, size: 36)
+                    if outcome.isFullCombo {
+                        ComboStamp(allPerfect: outcome.isAllPerfect)
+                            // Laid out from the start so nothing jumps when it lands.
+                            .scaleEffect(showStamp || reduceMotion ? 1 : 1.8)
+                            .opacity(showStamp ? 1 : 0)
+                    }
                     Text(headline)
                         .font(.title2.bold())
                     Text("\(shownScore)")
@@ -413,6 +431,10 @@ struct ChallengeResultView: View {
                         if outcome.newBestStars { badge(String(localized: "별 기록 갱신"), color: .yellow) }
                         if outcome.clearedLadder { badge(String(localized: "\(outcome.bpm) BPM 클리어"), color: .green) }
                         if outcome.completedDaily { badge(String(localized: "오늘의 챌린지 완료"), color: .orange) }
+                    }
+
+                    if outcome.xpEarned > 0 {
+                        ResultXPBar(level: shownLevel, fill: levelFill, earned: outcome.xpEarned, leveledUp: leveledUp)
                     }
 
                     Grid(horizontalSpacing: 24, verticalSpacing: 10) {
@@ -481,20 +503,52 @@ struct ChallengeResultView: View {
                 }
             }
         }
-        .task {
-            // The rank slams in, the score counts up, then the stars pop one by one.
-            withAnimation(.spring(duration: 0.45, bounce: 0.45)) { showRank = true }
-            let steps = 24
-            for step in 1...steps {
-                try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 30))
-                withAnimation(.snappy(duration: 0.1)) { shownScore = outcome.score * step / steps }
-            }
-            for star in 0..<outcome.stars {
-                try? await Task.sleep(for: .milliseconds(250))
-                withAnimation(.spring(duration: 0.35, bounce: 0.5)) { revealedStars = star + 1 }
-            }
-        }
+        .task { await reveal() }
         .sensoryFeedback(.success, trigger: revealedStars)
+        .sensoryFeedback(.success, trigger: leveledUp) { _, new in new }
+    }
+
+    /// The rank slams in, the score counts up, the stars pop one by one, a full combo is stamped, and
+    /// the XP bar fills, levelling up on the way. Stops when the sheet closes.
+    private func reveal() async {
+        let before = Leveling.level(for: outcome.xpBefore)
+        let after = Leveling.level(for: outcome.xpBefore + outcome.xpEarned)
+
+        func pause(_ milliseconds: Int) async -> Bool {
+            (try? await Task.sleep(for: .milliseconds(milliseconds))) != nil
+        }
+        controller.playGameSound(.rank(top: outcome.rank == .s))
+        withAnimation(.spring(duration: 0.45, bounce: 0.45)) { showRank = true }
+        let steps = 24
+        for step in 1...steps {
+            guard await pause(reduceMotion ? 0 : 30) else { return }
+            withAnimation(.snappy(duration: 0.1)) { shownScore = outcome.score * step / steps }
+        }
+        for star in 0..<outcome.stars {
+            guard await pause(250) else { return }
+            controller.playGameSound(.star(star))
+            withAnimation(.spring(duration: 0.35, bounce: 0.5)) { revealedStars = star + 1 }
+        }
+        if outcome.isFullCombo {
+            guard await pause(350) else { return }
+            controller.playGameSound(.fullCombo)
+            withAnimation(.spring(duration: 0.3, bounce: 0.35)) { showStamp = true }
+        }
+        guard outcome.xpEarned > 0, await pause(400) else { return }
+        if after.level > before.level {
+            withAnimation(.easeIn(duration: 0.5)) { levelFill = 1 }
+            guard await pause(550) else { return }
+            controller.playGameSound(.levelUp)
+            levelFill = 0
+            withAnimation(.spring(duration: 0.4, bounce: 0.5)) {
+                shownLevel = after.level
+                leveledUp = true
+            }
+            // Shown here, so the banner would only repeat it. Closing earlier leaves the banner to tell.
+            library.dismissLevelCelebrations()
+            AccessibilityNotification.Announcement(String(localized: "레벨 \(after.level) 달성!")).post()
+        }
+        withAnimation(.easeOut(duration: 0.6)) { levelFill = Double(after.progress) / Double(max(1, after.needed)) }
     }
 
     private var headline: String {
@@ -520,6 +574,71 @@ struct ChallengeResultView: View {
             .padding(.vertical, 4)
             .background(color.opacity(0.2), in: Capsule())
             .foregroundStyle(color)
+    }
+}
+
+/// "FULL COMBO" (no note dropped the combo) or "ALL PERFECT" stamped under the stars.
+private struct ComboStamp: View {
+    let allPerfect: Bool
+
+    var body: some View {
+        Text(verbatim: allPerfect ? "ALL PERFECT" : "FULL COMBO")
+            .font(.system(size: 22, weight: .black, design: .rounded))
+            .tracking(1.5)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(
+                LinearGradient(colors: allPerfect ? [.pink, .purple, .blue] : [.yellow, .orange],
+                               startPoint: .leading, endPoint: .trailing),
+                in: Capsule())
+            .shadow(color: (allPerfect ? Color.purple : .orange).opacity(0.4), radius: 8)
+            .rotationEffect(.degrees(-4))
+    }
+}
+
+/// The run's XP filling the level bar; the level number pops when it goes up.
+private struct ResultXPBar: View {
+    let level: Int
+    let fill: Double
+    let earned: Int
+    let leveledUp: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(String(localized: "레벨 \(level)"))
+                    .font(.headline.monospacedDigit())
+                    .contentTransition(.numericText(value: Double(level)))
+                if leveledUp {
+                    Text(verbatim: "LEVEL UP!")
+                        .font(.caption.weight(.black))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Color.orange, in: Capsule())
+                        .foregroundStyle(.white)
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                }
+                Spacer()
+                Text(verbatim: "+\(earned) XP")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(.orange)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.15))
+                    Capsule()
+                        .fill(LinearGradient(colors: [.yellow, .orange], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * CGFloat(min(1, max(0, fill))))
+                }
+            }
+            .frame(height: 10)
+        }
+        .padding()
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "레벨 \(level)") + ", +\(earned) XP" + (leveledUp ? ", LEVEL UP!" : ""))
     }
 }
 

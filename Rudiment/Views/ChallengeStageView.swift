@@ -65,6 +65,103 @@ extension ChallengeStageView {
     private var highway: some View {
         HighwayView(rudiment: rudiment, large: large, stage: true)
             .overlay { CountdownOverlay(large: large) }
+            .overlay(alignment: .top) {
+                StageCallout(combo: controller.hud.combo, fever: controller.hud.isFever, large: large)
+                    .padding(.top, large ? 90 : 56)
+            }
+            .modifier(ComboBreakEffect(combo: controller.hud.combo))
+    }
+}
+
+/// "50 COMBO!" and "FEVER!" flashing over the highway, below the countdown's spot and above the hit line.
+private struct StageCallout: View {
+    let combo: Int
+    let fever: Bool
+    var large: Bool
+    @State private var text: String?
+    @State private var serial = 0
+    @State private var milestones = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 50, then every 100: rare enough to feel earned in a 32-beat run.
+    static func isMilestone(_ combo: Int) -> Bool { combo == 50 || (combo >= 100 && combo.isMultiple(of: 100)) }
+
+    var body: some View {
+        ZStack {
+            if let text {
+                Text(verbatim: text)
+                    .font(.system(size: large ? 60 : 42, weight: .black, design: .rounded))
+                    .foregroundStyle(LinearGradient(colors: [.yellow, .orange, .red], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .orange.opacity(0.6), radius: 14)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                    .id(serial)
+            }
+        }
+        .animation(.spring(duration: 0.35, bounce: 0.45), value: serial)
+        .animation(.easeOut(duration: 0.25), value: text)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .sensoryFeedback(.impact(weight: .medium), trigger: milestones)
+        .onChange(of: combo) { old, new in
+            guard new > old, Self.isMilestone(new) else { return }
+            milestones += 1
+            show("\(new) COMBO!")
+        }
+        .onChange(of: fever) { _, isFever in
+            if isFever { show("FEVER!") }
+        }
+    }
+
+    private func show(_ value: String) {
+        serial += 1
+        let shown = serial
+        text = value
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            if serial == shown { text = nil }
+        }
+    }
+}
+
+/// Losing a combo of 10 or more: the highway jolts sideways and its edge flashes red.
+private struct ComboBreakEffect: ViewModifier {
+    let combo: Int
+    @State private var shakes = 0.0
+    @State private var flash = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(Shake(phase: shakes))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(Color.red, lineWidth: 4)
+                    .opacity(flash)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: combo) { old, new in
+                guard old >= 10, new == 0 else { return }
+                if !reduceMotion {
+                    withAnimation(.linear(duration: 0.3)) { shakes += 1 }
+                }
+                flash = 0.9
+                withAnimation(.easeOut(duration: 0.45)) { flash = 0 }
+            }
+    }
+
+    /// Three decaying sideways swings per unit of `phase`.
+    private struct Shake: GeometryEffect {
+        var phase: Double
+        var animatableData: Double {
+            get { phase }
+            set { phase = newValue }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            let progress = phase - phase.rounded(.down)
+            let offset = sin(progress * .pi * 6) * 8 * (1 - progress)
+            return ProjectionTransform(CGAffineTransform(translationX: offset, y: 0))
+        }
     }
 }
 

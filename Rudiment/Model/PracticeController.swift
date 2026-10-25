@@ -371,7 +371,17 @@ final class PracticeController {
         padHits[hand, default: 0] += 1
         lastPadTap[hand] = timestamp
         guard hud.input == .touch else { return }
+        // Calibration stays silent: hearing their own late tap would pull the player off the click.
+        if gameMode == .challenge, isPlaying, settings.gameSounds { engine?.play(.pad(hand)) }
         judgeHit(hand: hand, hostSeconds: timestamp - settings.inputOffsetMs / 1000)
+    }
+
+    /// A result-screen effect, when game sounds are on. Builds a plain playback engine if the game's
+    /// (microphone) engine was released.
+    func playGameSound(_ sound: GameSound) {
+        guard settings.gameSounds else { return }
+        let engine = isPlaying ? engine : makeEngineIfNeeded(microphone: nil)
+        engine?.play(sound)
     }
 
     /// Merge window for microphone hits: just under half the shortest note spacing of the pattern
@@ -427,11 +437,15 @@ final class PracticeController {
         }
         let result = session.result(minimumCalibrationTaps: Self.calibrationClicks / 2)
         let input = session.input
+        // stop() credits the run's practice time; the result counts that XP as earned by the run too.
+        let xpBefore = library.xp
         stop()
         switch result {
         case .challenge(var outcome):
             if let rudimentID = outcome.rudimentID {
                 library.recordChallenge(rudimentID: rudimentID, outcome: &outcome, microphone: input == .microphone)
+                outcome.xpBefore = xpBefore
+                outcome.xpEarned = library.xp - xpBefore
             }
             challengeResult = outcome
         case .calibration(let median):

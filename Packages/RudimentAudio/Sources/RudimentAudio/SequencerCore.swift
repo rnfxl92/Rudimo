@@ -564,6 +564,8 @@ public struct SequencerCore {
         bars.removeAll()
         queueHead = 0
         queueEnd = 0
+        // A result-screen fanfare must not ring on into the new count-in.
+        for i in voices.indices { voices[i].active = false }
         if accel.enabled {
             bpm = Double(accel.startBPM)
             accelDirection = accel.targetBPM >= accel.startBPM ? 1 : -1
@@ -584,6 +586,12 @@ public struct SequencerCore {
         bars.removeAll()
         expectedCount = 0
         for i in voices.indices { voices[i].active = false }
+    }
+
+    /// Starts `sound` at the beginning of the next rendered buffer, running or not.
+    mutating func triggerNow(sound: Int, gain: Float, pan: Float) {
+        guard samples.indices.contains(sound) else { return }
+        enqueue(Trigger(time: now, sound: sound, gain: gain, pan: pan))
     }
 
     /// Re-picks the upcoming random rudiment (e.g. after the pool changed).

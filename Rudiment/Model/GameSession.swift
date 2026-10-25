@@ -145,6 +145,7 @@ struct GameSession {
             outcome.analysis = TimingAnalysis(taps: keeper.taps, strokeCount: rudiment?.strokes.count ?? 0)
             outcome.microphone = input == .microphone
             outcome.rudimentID = rudiment?.id
+            outcome.penalizedStrays = keeper.penalizedStrays
             return .challenge(outcome)
         case .calibration:
             guard keeper.offsetsMs.count >= minimumCalibrationTaps else { return .calibration(nil) }

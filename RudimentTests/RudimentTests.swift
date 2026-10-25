@@ -595,6 +595,48 @@ final class RealtimeBridgeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(bridge.publishedState().nextPatternIndex, 0)
     }
 
+    func testTriggerPlaysAtOnceEvenWhileStopped() {
+        let bridge = makeBridge()
+        render(bridge, buffers: 1)
+        bridge.send(.trigger(sound: GameSound.pad(.left).sound.rawValue, gain: 1, pan: GameSound.pad(.left).pan))
+        var left = [Float](repeating: 0, count: 256)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                bridge.render(frames: 256, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: nil)
+            }
+        }
+        XCTAssertGreaterThan(left.prefix(32).map(abs).max() ?? 0, 0.01)   // within the first frames
+        XCTAssertGreaterThan(left.map(abs).max() ?? 0, right.map(abs).max() ?? 0)   // the left pad sounds left
+        XCTAssertFalse(bridge.publishedState().isRunning)
+
+        // Starting cuts a sound still ringing (a result fanfare before a retry); the count-in comes later.
+        bridge.send(.trigger(sound: GameSound.fullCombo.sound.rawValue, gain: 1, pan: 0))
+        render(bridge, buffers: 1, frames: 256)
+        bridge.send(.setPatterns([SequencerPattern(RudimentLibrary.all[0])], index: 0, generation: 1, refreshRandom: false))
+        bridge.send(.start(seed: nil))
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                bridge.render(frames: 256, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: nil)
+            }
+        }
+        XCTAssertEqual(left.map(abs).max() ?? 1, 0)
+    }
+
+    func testGameSoundsAreSynthesizedAtTheirLength() {
+        let samples = SoundBank.makeSamples(sampleRate: rate, metronome: .click)
+        let sounds: [GameSound] = [.pad(.right), .star(0), .star(1), .star(2), .rank(top: false), .rank(top: true),
+                                   .fullCombo, .levelUp]
+        for sound in sounds {
+            let wave = samples[sound.sound.rawValue]
+            XCTAssertEqual(Double(wave.count) / rate, sound.seconds, accuracy: 0.001, "\(sound)")
+            let peak = wave.map(abs).max() ?? 0
+            XCTAssertGreaterThan(peak, 0.3, "\(sound)")
+            XCTAssertLessThanOrEqual(peak, 1, "\(sound)")
+        }
+        XCTAssertEqual(Set(sounds.map(\.sound)).count, sounds.count)
+    }
+
     func testSteadyStateRenderingDoesNotGrowTheHeap() throws {
         let bridge = makeBridge()
         let rudiment = try XCTUnwrap(RudimentLibrary.all.first { $0.number == 40 }) // drags: many events
@@ -1085,6 +1127,24 @@ final class UserLibraryProgressTests: XCTestCase {
         XCTAssertEqual(reloaded.badges.keys.sorted(), library.badges.keys.sorted())
         XCTAssertTrue(reloaded.isTodayDailyDone)
         XCTAssertTrue(reloaded.celebrations.isEmpty)
+    }
+
+    func testChallengeOutcomeCarriesTheXPItEarned() {
+        let library = UserLibrary(fileURL: nil)
+        library.record(rudimentID: RudimentLibrary.all[0].id, seconds: 120, bpm: 80)
+        let daily = library.dailyChallenge()
+        var outcome = ChallengeOutcome(bpm: daily.bpm, accuracy: 0.9, stars: 2, score: 1000, maxCombo: 20, counts: [:])
+        library.recordChallenge(rudimentID: daily.rudimentID, outcome: &outcome)
+        XCTAssertEqual(outcome.xpBefore, 12)
+        // 10 + 2·20 + 18 for the run, plus the daily challenge.
+        XCTAssertEqual(outcome.xpEarned, 68 + 100)
+        XCTAssertEqual(library.xp, outcome.xpBefore + outcome.xpEarned)
+
+        // The result screen shows the level-up itself; the banner for it goes, the others stay.
+        XCTAssertTrue(library.celebrations.contains { $0.kind == .level(2) })
+        library.dismissLevelCelebrations()
+        XCTAssertFalse(library.celebrations.contains { if case .level = $0.kind { true } else { false } })
+        XCTAssertTrue(library.celebrations.contains { $0.kind == .daily })
     }
 
     func testOldFilesLoadAndMigrateXP() throws {
@@ -1648,6 +1708,47 @@ final class GameSessionTests: XCTestCase {
         // Calibration misses are just untapped clicks: they don't touch the HUD.
         calibration.expire(before: 100_000, hostTime: 0)
         XCTAssertTrue(calibration.recentJudgments.allSatisfy { $0.judgment.grade != .miss })
+    }
+
+    func testFullComboAndAllPerfect() {
+        var outcome = ChallengeOutcome(bpm: 80, accuracy: 1, stars: 3, score: 0, maxCombo: 3, counts: [.perfect: 3])
+        XCTAssertTrue(outcome.isFullCombo)
+        XCTAssertTrue(outcome.isAllPerfect)
+        outcome.counts = [.perfect: 2, .good: 1]
+        XCTAssertTrue(outcome.isFullCombo)
+        XCTAssertFalse(outcome.isAllPerfect)
+        outcome.maxCombo = 2
+        XCTAssertFalse(outcome.isFullCombo)
+        XCTAssertFalse(ChallengeOutcome(bpm: 80, accuracy: 0, stars: 0, score: 0, maxCombo: 0, counts: [:]).isFullCombo)
+
+        // Played runs: a stray tap between two Perfects breaks the full combo.
+        var clean = session()
+        clean.add([note(1.0, .right), note(2.0, .left, stroke: 1)])
+        clean.hit(hand: .right, atSample: 1000, hostTime: 0)
+        clean.hit(hand: .left, atSample: 2000, hostTime: 0)
+        guard case .challenge(let perfect) = clean.result(minimumCalibrationTaps: 8) else { return XCTFail() }
+        XCTAssertTrue(perfect.isAllPerfect)
+
+        var stray = session()
+        stray.add([note(1.0, .right), note(2.0, .left, stroke: 1)])
+        stray.hit(hand: .right, atSample: 1000, hostTime: 0)
+        stray.hit(hand: .right, atSample: 1500, hostTime: 0)
+        stray.hit(hand: .left, atSample: 2000, hostTime: 0)
+        guard case .challenge(let broken) = stray.result(minimumCalibrationTaps: 8) else { return XCTFail() }
+        XCTAssertEqual(broken.counts[.perfect], 2)
+        XCTAssertFalse(broken.isFullCombo)
+
+        // A stray after the last note costs accuracy too, so it is no full combo either.
+        var late = session()
+        late.add([note(1.0, .right), note(2.0, .left, stroke: 1)])
+        late.hit(hand: .right, atSample: 1000, hostTime: 0)
+        late.hit(hand: .left, atSample: 2000, hostTime: 0)
+        late.hit(hand: .left, atSample: 2600, hostTime: 0)
+        guard case .challenge(let afterEnd) = late.result(minimumCalibrationTaps: 8) else { return XCTFail() }
+        XCTAssertEqual(afterEnd.maxCombo, 2)
+        XCTAssertEqual(afterEnd.penalizedStrays, 1)
+        XCTAssertFalse(afterEnd.isFullCombo)
+        XCTAssertFalse(afterEnd.isAllPerfect)
     }
 
     func testRankFollowsAccuracy() {

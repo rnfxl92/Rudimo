@@ -126,6 +126,8 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var micEchoCancellation = true
     /// Like `inputOffsetMs`, for microphone input (its latency differs from touch).
     var micOffsetMs = 0.0
+    /// Pad hit sounds during a challenge and the result screen's effects.
+    var gameSounds = true
 
     var gapClick = GapClickSettings()
     var notationStyle: NotationStyle = .sticking
@@ -193,7 +195,7 @@ extension PracticeSettings {
         case drumSoundOn, drumVolume, metronomeOn, metronomeSound, metronomeVolume, accentFirstBeat
         case subdivisionClicks, handMode, countInBeats, autoFlipEvery, accel, random, visualBlink
         case keepScreenOn, postureReminderMinutes, postureReminderSound, groove, backingVolume, inputOffsetMs
-        case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs
+        case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs, gameSounds
         case gapClick, notationStyle, highwaySpeed, routineTempoPercent
         case reminderEnabled, reminderHour, reminderMinute
     }
@@ -228,6 +230,7 @@ extension PracticeSettings {
         load(.micSensitivity, into: &micSensitivity)
         load(.micEchoCancellation, into: &micEchoCancellation)
         load(.micOffsetMs, into: &micOffsetMs)
+        load(.gameSounds, into: &gameSounds)
         load(.gapClick, into: &gapClick)
         load(.notationStyle, into: &notationStyle)
         load(.highwaySpeed, into: &highwaySpeed)

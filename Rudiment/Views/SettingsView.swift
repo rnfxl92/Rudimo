@@ -137,6 +137,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle(String(localized: "게임 효과음"), isOn: $controller.settings.gameSounds)
+                } footer: {
+                    Text(String(localized: "챌린지에서 화면 패드를 칠 때 타격음을 내고, 결과 화면의 등급 · 별 · 레벨 업에 효과음을 붙여요."))
+                }
+
+                Section {
                     LabeledSlider(title: String(localized: "마이크 감도"), value: $controller.settings.micSensitivity)
                     Toggle(String(localized: "에코 제거 (스피커 사용 시)"), isOn: $controller.settings.micEchoCancellation)
                     LabeledSlider(title: String(localized: "마이크 지연 보정"), value: $controller.settings.micOffsetMs,

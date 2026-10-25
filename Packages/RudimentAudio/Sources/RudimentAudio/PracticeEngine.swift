@@ -27,10 +27,15 @@ public final class PracticeEngine: @unchecked Sendable {
     private var metronomeSound: MetronomeSound
     private var observers: [NSObjectProtocol] = []
     private var runCounter = 0
+    /// Counts effects played while stopped; only the latest one pauses the engine when it ends.
+    private var effectRun = 0
     /// True between `start()` and `stop()`: the sequencer is meant to be audible.
     private var transportRunning = false
     /// Whether the output was headphones (wired or Bluetooth) when last checked.
     private var outputWasPersonal = false
+    /// Headphones were removed since playback last started: effects stay quiet instead of going to
+    /// the speaker, like the sequencer does.
+    private var headphonesRemoved = false
     /// Input and output ports in use since playback started, to tell a real device change from the
     /// route notifications the app causes itself (switching to the microphone category).
     private var routePorts: Set<String> = []
@@ -207,6 +212,7 @@ public final class PracticeEngine: @unchecked Sendable {
         bridge.send(.start(seed: seed))
         transportRunning = true
         outputWasPersonal = Self.outputIsPersonal()
+        headphonesRemoved = false
         routePorts = Self.currentPorts()
         runCounter += 1
         return runCounter
@@ -219,6 +225,25 @@ public final class PracticeEngine: @unchecked Sendable {
         transportRunning = false
         engine.pause()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Plays a game sound right away. While stopped (the result screen) the I/O unit runs just long
+    /// enough to play it, then pauses again.
+    public func play(_ sound: GameSound) {
+        if !transportRunning {
+            guard !headphonesRemoved else { return }
+            try? AVAudioSession.sharedInstance().setActive(true)
+            guard engine.isRunning || (try? engine.start()) != nil else { return }
+            effectRun += 1
+            let run = effectRun
+            DispatchQueue.main.asyncAfter(deadline: .now() + sound.seconds + 0.2) { [weak self] in
+                // A later effect or the sequencer starting keeps the engine running.
+                guard let self, run == effectRun, !transportRunning else { return }
+                engine.pause()
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+        bridge.send(.trigger(sound: sound.sound.rawValue, gain: sound.gain, pan: sound.pan))
     }
 
     // MARK: Configuration
@@ -302,6 +327,11 @@ public final class PracticeEngine: @unchecked Sendable {
         }
         let wasPersonal = outputWasPersonal
         outputWasPersonal = Self.outputIsPersonal()
+        if reason == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal) {
+            headphonesRemoved = true
+            // An effect may be sounding right now; the next effect would start it again.
+            if !transportRunning, engine.isRunning { engine.pause() }
+        }
         // Unplugged headphones: stop like other audio apps instead of carrying on through the speaker.
         guard transportRunning,
               reason == .oldDeviceUnavailable || (wasPersonal && !outputWasPersonal)

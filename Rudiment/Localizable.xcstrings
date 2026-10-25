@@ -24879,6 +24879,136 @@
           }
         }
       }
+    },
+    "게임 효과음": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게임 효과음"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game Sounds"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲーム効果音"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏音效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遊戲音效"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonidos del juego"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sons du jeu"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spielsounds"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sons do jogo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звуки игры"
+          }
+        }
+      }
+    },
+    "챌린지에서 화면 패드를 칠 때 타격음을 내고, 결과 화면의 등급 · 별 · 레벨 업에 효과음을 붙여요.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "챌린지에서 화면 패드를 칠 때 타격음을 내고, 결과 화면의 등급 · 별 · 레벨 업에 효과음을 붙여요."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plays a hit sound when you tap the on-screen pads in a challenge, and adds sound effects to the grade, stars and level-up on the results screen."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャレンジで画面のパッドを叩くと打撃音が鳴り、結果画面のランク・星・レベルアップに効果音が付きます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在挑战中敲击屏幕鼓垫时发出击打声，并为结果界面的评级、星星和升级加上音效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在挑戰中敲擊螢幕鼓墊時發出打擊聲，並為結果畫面的評級、星星和升級加上音效。"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suena un golpe al tocar los pads en pantalla durante un reto, y añade efectos de sonido a la calificación, las estrellas y la subida de nivel en la pantalla de resultados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joue un son de frappe quand vous tapez les pads à l’écran pendant un défi, et ajoute des effets sonores à la note, aux étoiles et au passage de niveau sur l’écran des résultats."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spielt bei Challenges einen Schlagsound, wenn du die Bildschirm-Pads antippst, und untermalt Note, Sterne und Level-Aufstieg auf dem Ergebnisbildschirm mit Soundeffekten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca um som de batida ao tocar os pads na tela em um desafio e adiciona efeitos sonoros à nota, às estrelas e à subida de nível na tela de resultados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В испытании нажатие на экранные пэды сопровождается звуком удара, а оценка, звёзды и новый уровень на экране результатов — звуковыми эффектами."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
