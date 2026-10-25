@@ -69,16 +69,19 @@ def unescape(s):
 def keys(root='.'):
     files=sorted(glob.glob(root+'/Rudimo/**/*.swift',recursive=True)+glob.glob(root+'/Packages/RudimoAudio/Sources/**/*.swift',recursive=True))
     out={}
-    for f in files:
-        src=open(f).read()
+    def collect(src,name):
         for a,b,lit,interps in literals(src):
+            # String(localized:) calls inside an interpolation are keys of their own.
+            for x,y in interps: collect(lit[x+2:y-1],name)
             if not hangul.search(own_text(lit,interps)): continue
             if not src[max(0,a-40):a].rstrip().endswith('localized:'): continue
             body=lit[1:-1]; key=''; last=0
             for x,y in interps:
                 key+=unescape(body[last:x-1]); key+=spec(lit[x+2:y-1]); last=y-1
             key+=unescape(body[last:])
-            out.setdefault(key,set()).add(f.split('/')[-1])
+            out.setdefault(key,set()).add(name)
+    for f in files:
+        collect(open(f).read(),f.split('/')[-1])
     return out
 
 LANGS = ['ko', 'en', 'ja', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'pt-BR', 'ru']
@@ -111,7 +114,8 @@ def main():
             for value in values:
                 if specs(value) != specs(key):
                     problems.append(f'[{lang}] specifier mismatch: {key!r} -> {value!r}')
-    unused = sorted(set(catalog) - set(used))
+    # Keys Xcode extracts from format-only text ("%lld", "TAP") are marked shouldTranslate: false.
+    unused = sorted(k for k in set(catalog) - set(used) if catalog[k].get('shouldTranslate', True))
     for key in unused:
         problems.append(f'unused key (remove or ignore): {key!r}')
     if problems:
