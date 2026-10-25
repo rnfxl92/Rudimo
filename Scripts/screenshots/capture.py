@@ -70,7 +70,8 @@ def main():
     parser.add_argument("--lang", choices=LOCALES, required=True)
     parser.add_argument("--app", type=Path, default=DEFAULT_APP)
     parser.add_argument("--out", type=Path, default=REPO / "fastlane/screenshots")
-    parser.add_argument("--only", choices=["stage"], help="retake only the challenge stage and result")
+    parser.add_argument("--only", choices=["stage", "screens"],
+                        help="retake only the challenge stage and result, or only the other screens")
     args = parser.parse_args()
 
     apple_lang, apple_locale, catalog_lang, folder = LOCALES[args.lang]
@@ -180,7 +181,8 @@ def main():
     sim.wait_until_responsive()
     if args.only != "stage":
         capture_screens()
-    capture_stage()
+    if args.only != "screens":
+        capture_stage()
 
 
 def set_system_language(udid, lang, locale):
