@@ -1,4 +1,4 @@
-Rudiment ist eine Übungs-App für Schlagzeuger. Arbeite die 40 PAS International Drum Rudiments sowie Aufwärm- und Akzentübungen durch – mit sample-genauem Metronom und Drum-Guide.
+Rudimo ist eine Übungs-App für Schlagzeuger. Arbeite die 40 PAS International Drum Rudiments sowie Aufwärm- und Akzentübungen durch – mit sample-genauem Metronom und Drum-Guide.
 
 Üben
 • Drei Ansichten: Handsatz, Noten und Noten-Highway

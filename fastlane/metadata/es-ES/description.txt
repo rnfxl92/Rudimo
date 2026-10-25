@@ -1,4 +1,4 @@
-Rudiment es una app de práctica para bateristas. Trabaja los 40 rudimentos internacionales de la PAS además de calentamientos y estudios de acentos, con un metrónomo y una guía de batería precisos al sample.
+Rudimo es una app de práctica para bateristas. Trabaja los 40 rudimentos internacionales de la PAS además de calentamientos y estudios de acentos, con un metrónomo y una guía de batería precisos al sample.
 
 Práctica
 • Tres vistas: sticking, partitura y autopista de notas

@@ -101,7 +101,7 @@ assert stats[slug("Single Paradiddle")]["ladderBPM"] == max(h["bpm"] for h in hi
 
 # Daily challenges done on streak days whose pick (DailyChallenge.forDay: FNV-1a over the day key,
 # over the PAS rudiments in library order) is one this profile already plays at two stars or more.
-library = (Path(__file__).resolve().parents[2] / "Rudiment/Model/RudimentLibrary.swift").read_text()
+library = (Path(__file__).resolve().parents[2] / "Rudimo/Model/RudimentLibrary.swift").read_text()
 PAS = re.findall(r'number: \d+, name: "([^"]+)"', library)
 def daily_pick(key):
     h = 0xCBF29CE484222325

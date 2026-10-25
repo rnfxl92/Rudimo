@@ -1,4 +1,4 @@
-Rudiment is a drum-rudiment practice app. It has no account, no network access, no in-app purchases, no ads and no analytics. All data stays on the device.
+Rudimo is a drum-rudiment practice app. It has no account, no network access, no in-app purchases, no ads and no analytics. All data stays on the device.
 
 Microphone
 The microphone is used only to detect when the user hits a real practice pad, so the app can score timing. It stays off unless the user chooses it. To try it: open any rudiment from the list, find the Challenge card on the practice screen, set Input to Microphone, then tap "Current tempo". The permission prompt appears at that moment. Tap a table or a pad along with the falling notes. Audio is analyzed in memory as it arrives and is never recorded, stored or sent. The latency measurement (Settings > Challenge Judging > Measure Automatically) uses the microphone the same way when its Input is set to Microphone.

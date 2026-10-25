@@ -67,7 +67,7 @@ def spec(e):
 def unescape(s):
     return s.replace('\\"','"').replace('\\n','\n').replace('\\\\','\\')
 def keys(root='.'):
-    files=sorted(glob.glob(root+'/Rudiment/**/*.swift',recursive=True)+glob.glob(root+'/Packages/RudimentAudio/Sources/**/*.swift',recursive=True))
+    files=sorted(glob.glob(root+'/Rudimo/**/*.swift',recursive=True)+glob.glob(root+'/Packages/RudimoAudio/Sources/**/*.swift',recursive=True))
     out={}
     for f in files:
         src=open(f).read()
@@ -93,7 +93,7 @@ def specs(s):
 
 
 def main():
-    catalog = json.load(open('Rudiment/Localizable.xcstrings', encoding='utf-8'))['strings']
+    catalog = json.load(open('Rudimo/Localizable.xcstrings', encoding='utf-8'))['strings']
     used = keys('.')
     problems = []
     for key in sorted(used):
