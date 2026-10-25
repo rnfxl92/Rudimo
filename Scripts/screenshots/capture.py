@@ -25,8 +25,8 @@ from sim import Simulator, has_overlay
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-BUNDLE = "com.sungmin.rudiment"
-DEFAULT_APP = REPO / "DerivedData/Build/Products/Debug-iphonesimulator/Rudiment.app"
+BUNDLE = "com.sungmin.rudimo"
+DEFAULT_APP = REPO / "DerivedData/Build/Products/Debug-iphonesimulator/Rudimo.app"
 
 # lang: (AppleLanguages, AppleLocale, String Catalog language, fastlane metadata folder)
 LOCALES = {
@@ -74,7 +74,7 @@ def main():
     args = parser.parse_args()
 
     apple_lang, apple_locale, catalog_lang, folder = LOCALES[args.lang]
-    catalog = json.loads((REPO / "Rudiment/Localizable.xcstrings").read_text())["strings"]
+    catalog = json.loads((REPO / "Rudimo/Localizable.xcstrings").read_text())["strings"]
 
     def L(key, *values):
         text = catalog[key]["localizations"][catalog_lang]["stringUnit"]["value"]
@@ -87,7 +87,7 @@ def main():
     prefix = "iPhone" if args.device == "iphone" else "iPad"
     out = args.out / folder
     out.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="rudiment-shots-"))
+    work = Path(tempfile.mkdtemp(prefix="rudimo-shots-"))
 
     def launch(rudiment=None):
         subprocess.run(["xcrun", "simctl", "terminate", args.udid, BUNDLE], capture_output=True)

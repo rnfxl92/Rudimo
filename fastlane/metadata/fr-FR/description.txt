@@ -1,4 +1,4 @@
-Rudiment est une app d’entraînement pour batteurs. Travaillez les 40 rudiments internationaux de la PAS ainsi que des échauffements et des exercices d’accents, avec un métronome et un guide de batterie précis à l’échantillon.
+Rudimo est une app d’entraînement pour batteurs. Travaillez les 40 rudiments internationaux de la PAS ainsi que des échauffements et des exercices d’accents, avec un métronome et un guide de batterie précis à l’échantillon.
 
 Entraînement
 • Trois affichages : doigté, partition et autoroute de notes

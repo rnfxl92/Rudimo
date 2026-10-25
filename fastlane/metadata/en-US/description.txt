@@ -1,4 +1,4 @@
-Rudiment is a practice app for drummers. Work through the 40 PAS International Drum Rudiments plus warm-ups and accent studies with a sample-accurate metronome and drum guide.
+Rudimo is a practice app for drummers. Work through the 40 PAS International Drum Rudiments plus warm-ups and accent studies with a sample-accurate metronome and drum guide.
 
 Practice
 • Three views: sticking, standard notation and a falling-notes highway

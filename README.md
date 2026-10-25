@@ -1,4 +1,4 @@
-# Rudiment
+# Rudimo
 
 iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
@@ -42,7 +42,7 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
 한국어, English, 日本語, 简体中文, 繁體中文, Español, Français, Deutsch, Português (Brasil), Русский를 지원해요. 지원하지 않는 언어를 쓰는 기기에서는 영어로 표시돼요.
 
-- 화면 문구는 `String(localized: "한국어 원문")`으로 쓰고, 번역은 `Rudiment/Localizable.xcstrings`(String Catalog)에 있어요. 마이크 권한 문구는 `Rudiment/InfoPlist.xcstrings`에 있어요.
+- 화면 문구는 `String(localized: "한국어 원문")`으로 쓰고, 번역은 `Rudimo/Localizable.xcstrings`(String Catalog)에 있어요. 마이크 권한 문구는 `Rudimo/InfoPlist.xcstrings`에 있어요.
 - 문구를 추가하거나 바꾼 뒤에는 `python3 Scripts/check_localizations.py`를 실행해 누락된 번역과 형식 지정자(`%lld`, `%@`) 불일치를 확인하세요.
 - 문구 안에 들어가는 문자열 값은 스크립트의 `STRING_EXPRS`에 추가해야 해요. 정수는 `%lld`, 문자열은 `%@`로 키가 만들어져요.
 - 루디먼트 이름(Single Paradiddle 등)은 국제적으로 쓰이는 영어 명칭이라 번역하지 않아요.
@@ -51,14 +51,14 @@ iPhone · iPad용 드럼 루디먼트 연습 앱 (SwiftUI, iOS 17+).
 
 `fastlane/metadata/`에 10개 언어의 App Store 이름 · 부제 · 키워드 · 설명 · 지원 URL · 개인정보처리방침 URL이 있고, `fastlane/metadata/review_information/notes.txt`에 심사 메모(마이크 · 백그라운드 오디오 확인 방법)가 있어요. `fastlane/PRIVACY.md`에는 App Store Connect 개인정보 항목 답변이 있어요.
 
-지원 페이지와 개인정보처리방침은 공개 저장소 [rnfxl92/rudiment-site](https://github.com/rnfxl92/rudiment-site)의 GitHub Pages(https://rnfxl92.github.io/rudiment-site/)에 있어요. 앱의 데이터 처리 방식이 바뀌면 그 페이지도 함께 고쳐야 해요.
+지원 페이지와 개인정보처리방침은 공개 저장소 [rnfxl92/rudimo-site](https://github.com/rnfxl92/rudimo-site)의 GitHub Pages(https://rnfxl92.github.io/rudimo-site/)에 있어요. 앱의 데이터 처리 방식이 바뀌면 그 페이지도 함께 고쳐야 해요.
 
 ### 스크린샷
 
 `Scripts/screenshots/capture.py`가 시뮬레이터에서 한 기기 · 한 언어의 스크린샷 6장(챌린지 무대, 결과, 악보, 기록 추이, 라이브러리, 진행)을 찍어 `fastlane/screenshots/<언어>/`에 저장해요. 매번 같은 연습 기록(`demo_data.py`)과 기본 설정에서 시작하고, 챌린지는 자동으로 연주돼요. 피버 중 HUD 숫자가 굴러가지 않는 프레임을 골라 써요.
 
 ```sh
-xcodebuild -project Rudiment.xcodeproj -scheme Rudiment -derivedDataPath DerivedData \
+xcodebuild -project Rudimo.xcodeproj -scheme Rudimo -derivedDataPath DerivedData \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' build
 python3 Scripts/screenshots/capture.py --udid <iPhone 17 Pro Max UDID> --device iphone --lang ko
 python3 Scripts/screenshots/capture.py --udid <iPad Pro 13-inch UDID> --device ipad --lang ko
@@ -72,23 +72,23 @@ python3 Scripts/screenshots/capture.py --udid <iPad Pro 13-inch UDID> --device i
 
 ## 빌드
 
-`Rudiment.xcodeproj`를 열고 `Rudiment` 스킴을 실행하세요. 테스트는 `RudimentTests`에 있습니다.
+`Rudimo.xcodeproj`를 열고 `Rudimo` 스킴을 실행하세요. 테스트는 `RudimoTests`에 있습니다.
 실기기에서 실행하려면 Signing & Capabilities에서 Team을 지정해야 합니다.
 
 ## 구조
 
-오디오 엔진은 로컬 Swift 패키지 `Packages/RudimentAudio`에 있어요. 렌더 스레드는 메모리 할당이 없어야 하는데, 최적화 없이 빌드한 Swift 코드는 일반적인 값 변경에도 할당을 해요. 그래서 이 패키지는 Debug 빌드에서도 항상 `-O`로 컴파일돼요.
+오디오 엔진은 로컬 Swift 패키지 `Packages/RudimoAudio`에 있어요. 렌더 스레드는 메모리 할당이 없어야 하는데, 최적화 없이 빌드한 Swift 코드는 일반적인 값 변경에도 할당을 해요. 그래서 이 패키지는 Debug 빌드에서도 항상 `-O`로 컴파일돼요.
 
 ```
-Packages/RudimentAudio/          오디오 엔진 패키지 (항상 최적화 빌드)
+Packages/RudimoAudio/            오디오 엔진 패키지 (항상 최적화 빌드)
   Stroke.swift, PracticeTypes.swift  손 · 스트로크 · 설정 기본 타입
   SequencerCore.swift            시퀀서 / 믹서 (렌더 중 할당 없음)
   RealtimeBridge.swift           메인 ↔ 오디오 스레드 메시지 교환 (오디오 스레드는 잠금을 기다리지 않음)
   PracticeEngine.swift           AVAudioEngine 래퍼, 마이크 입력
   OnsetDetector.swift            마이크 타격 감지 (순수 DSP)
   Groove.swift, SoundBank.swift  반주 · 소리 합성
-Rudiment/
-  App/RudimentApp.swift          앱 진입점, 루트 SplitView
+Rudimo/
+  App/RudimoApp.swift            앱 진입점, 루트 SplitView
   Model/Rudiment.swift           Rudiment 모델, 패턴 표기 파서
   Model/RudimentLibrary.swift    내장 루디먼트 정의
   Model/PracticeSettings.swift   연습 설정(UserDefaults)
