@@ -33,10 +33,11 @@ struct StageSong: Identifiable, Sendable {
     }
 
     static let snareParadiddle = StageSong("snare-paradiddle", "Snare Paradiddle", 196.760, 214.800)
+    static let backbeatSteps = StageSong("backbeat-steps", "Backbeat Steps", 118.800, 118.800, difficulty: .beginner)
 
     static let all: [StageSong] = [
         snareParadiddle,
-        StageSong("backbeat-steps", "Backbeat Steps", 118.800, 118.800, difficulty: .beginner),
+        backbeatSteps,
         StageSong("pocket-diddle", "Pocket Diddle", 62.600, 62.600, lettered: true),
         StageSong("flam-parade", "Flam Parade", 59.520, 59.200),
         StageSong("roll-circuit", "Roll Circuit", 60.0135, 60.000, lettered: true),

@@ -175,6 +175,8 @@ struct SongStageView: View {
                     .aspectRatio(3.4, contentMode: .fit).clipped()
                 if game.take == .firstCount, let chart = game.chart {
                     FirstCountResultsView(lessons: FirstCountTutorial.results(chart: chart, score: game.score))
+                    firstSongButton
+                    replayButton.buttonStyle(.bordered).tint(SongPlayfield.mint)
                 } else {
                     Text(String(localized: "챌린지 결과")).font(.title2.bold())
                     let rank = ChallengeRank(accuracy: game.score.accuracy)
@@ -185,17 +187,37 @@ struct SongStageView: View {
                         resultValue(String(localized: "정확도"), percentText(game.score.accuracy))
                         resultValue(String(localized: "최대 콤보"), game.score.maxCombo.formatted())
                     }
+                    replayButton.buttonStyle(.borderedProminent).tint(SongPlayfield.mint).foregroundStyle(.black)
                 }
-                Button { start(game.take) } label: {
-                    Label(String(localized: "다시 도전"), systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity).padding(8)
-                }
-                .buttonStyle(.borderedProminent).tint(SongPlayfield.mint).foregroundStyle(.black)
                 Button(String(localized: "곡 선택")) { game.leave() }
             }
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
             .padding(.vertical)
+        }
+    }
+
+    private var firstSongButton: some View {
+        let take = StageSong.backbeatSteps.first
+        return Button { start(take) } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "첫 곡 연주하기")).font(.headline)
+                    Text(verbatim: "\(take.title) · \(take.label)").font(.subheadline)
+                }
+            } icon: {
+                Image(systemName: "play.fill")
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent).tint(SongPlayfield.mint).foregroundStyle(.black)
+        .accessibilityIdentifier("tutorial-next-song")
+    }
+
+    private var replayButton: some View {
+        Button { start(game.take) } label: {
+            Label(String(localized: "다시 도전"), systemImage: "arrow.clockwise")
+                .frame(maxWidth: .infinity).padding(8)
         }
     }
 
