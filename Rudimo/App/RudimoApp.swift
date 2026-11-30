@@ -57,17 +57,18 @@ struct ContentView: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var sheet: SheetKind?
+    @State private var showsSongStage = false
 
     var body: some View {
         @Bindable var controller = controller
         NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $preferredColumn) {
-            LibraryView(selection: $controller.selectedID, sheet: $sheet)
+            LibraryView(selection: $controller.selectedID, sheet: $sheet, openSongStage: openSongStage)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
         } detail: {
             if let routine = controller.selectedRoutine {
                 RoutineView(routine: routine, sheet: $sheet)
             } else {
-                PracticeView(sheet: $sheet)
+                PracticeView(sheet: $sheet, openSongStage: openSongStage)
             }
         }
         .overlay(alignment: .top) {
@@ -97,5 +98,11 @@ struct ContentView: View {
             case .routineEditor(let routine): RoutineEditorView(original: routine)
             }
         }
+        .fullScreenCover(isPresented: $showsSongStage) { SongStageView() }
+    }
+
+    private func openSongStage() {
+        controller.stop()
+        showsSongStage = true
     }
 }

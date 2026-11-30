@@ -61,8 +61,8 @@ public enum GameSound: Sendable, Equatable {
 enum SoundBank {
     static func makeSamples(sampleRate: Double, metronome: MetronomeSound) -> [[Float]] {
         var samples = Array(repeating: [Float](), count: SoundID.bassBase + Groove.bassRange.count)
-        samples[SoundID.snareRight.rawValue] = snare(sampleRate: sampleRate, seed: 0x1234_5678, pitch: 190)
-        samples[SoundID.snareLeft.rawValue] = snare(sampleRate: sampleRate, seed: 0x8765_4321, pitch: 182)
+        samples[SoundID.snareRight.rawValue] = snare(sampleRate: sampleRate, hand: .right)
+        samples[SoundID.snareLeft.rawValue] = snare(sampleRate: sampleRate, hand: .left)
         samples[SoundID.buzzRight.rawValue] = buzz(sampleRate: sampleRate, seed: 0x0BAD_F00D)
         samples[SoundID.buzzLeft.rawValue] = buzz(sampleRate: sampleRate, seed: 0x0DEC_AF00)
         let metro = metronomeSamples(sampleRate: sampleRate, sound: metronome)
@@ -124,10 +124,11 @@ enum SoundBank {
         }
     }
 
-    private static func snare(sampleRate sr: Double, seed: UInt32, pitch: Double) -> [Float] {
+    static func snare(sampleRate sr: Double, hand: Hand) -> [Float] {
         let count = Int(0.28 * sr)
         var out = [Float](repeating: 0, count: count)
-        var noise = Noise(state: seed)
+        var noise = Noise(state: hand == .right ? 0x1234_5678 : 0x8765_4321)
+        let pitch: Double = hand == .right ? 190 : 182
         var lowpass: Float = 0
         var previous: Float = 0
         var phase = 0.0

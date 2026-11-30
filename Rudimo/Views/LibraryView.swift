@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(PracticeController.self) private var controller
     @Binding var selection: String?
     @Binding var sheet: SheetKind?
+    let openSongStage: () -> Void
     @State private var query = ""
     @State private var pendingDelete: Rudiment?
     @AppStorage("librarySort") private var sort: LibrarySort = .standard
@@ -112,6 +113,11 @@ struct LibraryView: View {
             .padding(.vertical, 4)
             .contentShape(Rectangle())
             .onTapGesture { sheet = .stats }
+
+            Button(action: openSongStage) {
+                Label(String(localized: "곡 스테이지"), systemImage: "gamecontroller.fill")
+            }
+            .accessibilityIdentifier("song-stages")
 
             Button {
                 sheet = .progress

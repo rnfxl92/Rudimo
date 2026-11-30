@@ -6,6 +6,7 @@ struct PracticeView: View {
     @Environment(UserLibrary.self) private var library
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var sheet: SheetKind?
+    let openSongStage: () -> Void
     @State private var showOptions = false
     @State private var historyRudiment: Rudiment?
 
@@ -103,13 +104,13 @@ struct PracticeView: View {
                         QuickOptionsPanel(showOptions: $showOptions)
                             .frame(maxWidth: .infinity)
                     }
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
                 } else if isRegular {
                     TempoPanel(large: true)
                     QuickOptionsPanel(showOptions: $showOptions)
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
                 } else {
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment)
+                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
                     TempoPanel(large: false)
                     QuickOptionsPanel(showOptions: $showOptions)
                 }
@@ -424,6 +425,7 @@ struct ChallengeCard: View {
     /// Owned by the practice screen: the card is rebuilt when the layout switches between narrow
     /// and wide, which would otherwise close an open history sheet.
     @Binding var historyRudiment: Rudiment?
+    let openSongStage: () -> Void
 
     var body: some View {
         let stats = library.stats(for: rudiment.id)
@@ -482,6 +484,11 @@ struct ChallengeCard: View {
                  : String(localized: "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button(action: openSongStage) {
+                Label(String(localized: "곡 스테이지"), systemImage: "music.note.list")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("practice-song-stages")
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
