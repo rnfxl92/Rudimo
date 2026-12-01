@@ -1,0 +1,93 @@
+import QuartzCore
+import XCTest
+@testable import Rudimo
+import RudimoAudio
+
+final class SongInputFeedbackTests: XCTestCase {
+    func testRulerFollowsRecordedBeatsThroughRestsAndStopsAtTheFreeEnding() throws {
+        for take in SongTake.allCases {
+            let chart = try SongChart(take: take)
+            XCTAssertNil(chart.beatMark(-5))
+            for index in -4..<0 {
+                let click = try XCTUnwrap(chart.beatMark(index))
+                XCTAssertEqual(click.number, -index)
+                XCTAssertEqual(chart.beat(at: click.time), Double(index), accuracy: 1e-8)
+            }
+            for (index, ms) in chart.beatMilliseconds.enumerated() {
+                let mark = try XCTUnwrap(chart.beatMark(index))
+                XCTAssertEqual(mark.time, Double(ms) / 1000)
+                XCTAssertEqual(mark.number, index % chart.beatsPerBar + 1)
+                XCTAssertEqual(mark.isDownbeat, index.isMultiple(of: chart.beatsPerBar))
+                XCTAssertEqual(chart.beat(at: mark.time), Double(index), accuracy: 1e-8)
+            }
+            XCTAssertNil(chart.beatMark(chart.beatMilliseconds.count))
+        }
+    }
+
+    @MainActor func testStrikesKeepEachPressedHandAndJudgedNoteUntilTheEffectEnds() throws {
+        let game = SongPerformance()
+        defer { game.leave() }
+        game.start(.firstCount, offsetMs: 60)
+        let chart = try XCTUnwrap(game.chart)
+        let now = CACurrentMediaTime()
+        game.update(at: now)
+        let zero = now - game.elapsed
+        let first = chart.notes[0]
+        let onBeat = Double(first.millisecond) / 1000
+        // Muted taps still have a visible response. A second tap cannot erase the matched note.
+        game.tap(first.stroke.hand, at: zero + onBeat + 0.06, sound: false)
+        game.tap(first.stroke.hand.flipped, at: zero + onBeat + 0.10, sound: false)
+        XCTAssertEqual(game.recentStrikes.map(\.hand), [first.stroke.hand, first.stroke.hand.flipped])
+        XCTAssertEqual(game.recentStrikes.first?.judgment?.grade, .perfect)
+        XCTAssertEqual(game.recentStrikes.first?.judgment?.note.strokeIndex, 0)
+        XCTAssertEqual(try XCTUnwrap(game.recentStrikes.first?.time), onBeat + 0.06, accuracy: 0.006)
+        XCTAssertNil(game.recentStrikes.last?.judgment)
+        game.update(at: zero + onBeat + 0.10 + SongPerformance.Strike.lifetime + 0.04)
+        XCTAssertTrue(game.recentStrikes.isEmpty)
+        let second = chart.notes[1]
+        game.tap(second.stroke.hand.flipped, at: zero + Double(second.millisecond) / 1000 + 0.06, sound: false)
+        let wrong = try XCTUnwrap(game.recentStrikes.last)
+        XCTAssertEqual(wrong.hand, second.stroke.hand.flipped)
+        XCTAssertEqual(wrong.judgment?.note.hand, second.stroke.hand)
+        XCTAssertEqual(wrong.judgment?.grade, .wrongHand)
+        game.leave()
+        XCTAssertTrue(game.recentStrikes.isEmpty)
+    }
+
+    @MainActor func testImpactLocationUsesCalibratedTimingForBothOffsetDirections() throws {
+        let game = SongPerformance()
+        defer { game.leave() }
+        for offsetMs in [-180.0, 180.0] {
+            game.start(.firstCount, offsetMs: offsetMs)
+            let chart = try XCTUnwrap(game.chart)
+            let now = CACurrentMediaTime()
+            game.update(at: now)
+            let zero = now - game.elapsed
+            for (note, earlyBy) in zip(chart.notes, [0.0, 0.050, -0.040]) {
+                let press = Double(note.millisecond) / 1000 + offsetMs / 1000 - earlyBy
+                game.tap(note.stroke.hand, at: zero + press, sound: false)
+                let impact = try XCTUnwrap(game.recentStrikes.last)
+                XCTAssertNotNil(impact.judgment)
+                XCTAssertEqual(impact.secondsToNote, earlyBy, accuracy: 0.006)
+                XCTAssertEqual(impact.time, press, accuracy: 0.006)
+            }
+        }
+    }
+
+    @MainActor func testStageCanCalibrateTouchWhileTheChallengeUsesMicrophone() {
+        let controller = PracticeController(library: UserLibrary(fileURL: nil))
+        let settings = controller.settings
+        defer { controller.stop(); controller.settings = settings }
+        controller.settings.challengeInput = .microphone
+        controller.settings.micOffsetMs = -55
+        controller.settings.inputOffsetMs = 35
+        controller.startCalibration(input: .touch)
+        XCTAssertEqual(controller.gameMode, .calibration)
+        XCTAssertEqual(controller.hud.input, .touch)
+        XCTAssertTrue(controller.isPlaying)
+        controller.stop()
+        XCTAssertEqual(controller.settings.challengeInput, .microphone)
+        XCTAssertEqual(controller.settings.micOffsetMs, -55)
+        XCTAssertEqual(controller.settings.inputOffsetMs, 35)
+    }
+}

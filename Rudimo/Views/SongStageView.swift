@@ -5,6 +5,7 @@ struct SongStageView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PracticeController.self) private var practice
     @State private var game = SongPerformance()
+    @State private var showsTouchCalibration = false
     private let backdrop = Color(red: 0.045, green: 0.055, blue: 0.10)
 
     var body: some View {
@@ -28,6 +29,9 @@ struct SongStageView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(backdrop.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showsTouchCalibration) {
+            CalibrationView(touchOnly: true)
+        }
         .task(id: game.phase) {
             guard game.phase == .playing else { return }
             while !Task.isCancelled, game.phase == .playing {
@@ -114,6 +118,18 @@ struct SongStageView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("song-tutorial-first-count")
+                Button { showsTouchCalibration = true } label: {
+                    HStack {
+                        Label(String(localized: "화면 패드 지연 보정"), systemImage: "slider.horizontal.3")
+                        Spacer()
+                        Text(verbatim: "\(Int(practice.settings.inputOffsetMs)) ms").monospacedDigit()
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .font(.subheadline).padding(.horizontal, 12)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("song-touch-calibration")
                 Label(String(localized: "네 번의 카운트 뒤에 왼쪽(L)·오른쪽(R) 패드로 연주하세요."),
                       systemImage: "metronome")
                     .font(.subheadline).foregroundStyle(.secondary)

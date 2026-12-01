@@ -31,6 +31,7 @@ struct SongChart {
     }
 
     let beatMilliseconds: [Int]
+    let beatsPerBar: Int
     let notes: [Note]
     let restMilliseconds: [Range<Int>]
 
@@ -52,6 +53,7 @@ struct SongChart {
             throw CocoaError(.fileReadCorruptFile)
         }
         beatMilliseconds = beats
+        beatsPerBar = meter
         notes = try Self.arrange(chart, meter: meter)
         let ends = chart.sections.dropFirst().map(\.bar) + [(beats.count - 1) / meter]
         restMilliseconds = zip(chart.sections, ends).compactMap { section, end in
@@ -140,6 +142,23 @@ struct SongChart {
         }
         let start = Double(beatMilliseconds[lower])
         return Double(lower) + (ms - start) / (Double(beatMilliseconds[upper]) - start)
+    }
+
+    struct BeatMark {
+        let time: TimeInterval
+        let number: Int
+        let isDownbeat: Bool
+    }
+
+    /// Four audible count-in clicks, then the measured pulses. The free coda has no beat grid.
+    func beatMark(_ index: Int) -> BeatMark? {
+        if (-4..<0).contains(index) {
+            return BeatMark(time: firstBeat + Double(index) * initialBeatDuration,
+                            number: -index, isDownbeat: false)
+        }
+        guard beatMilliseconds.indices.contains(index) else { return nil }
+        let number = index % beatsPerBar + 1
+        return BeatMark(time: Double(beatMilliseconds[index]) / 1000, number: number, isDownbeat: number == 1)
     }
 
     /// A correctly played note supplies its recorded articulation. Free taps use an ordinary stroke.

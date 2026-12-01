@@ -8,19 +8,19 @@ struct SongPlayfield: View {
 
     static let mint = Color(red: 0.40, green: 0.94, blue: 0.84)
     static let apricot = Color(red: 1, green: 0.64, blue: 0.43)
-    private let panel = Color(red: 0.08, green: 0.11, blue: 0.17)
 
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width > geometry.size.height * 1.45
             let beat = chart.beat(at: game.elapsed)
+            let strike = game.recentStrikes.last
             let layout = wide ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
             layout {
                 VStack(spacing: 4) {
                     if game.take == .firstCount {
                         FirstCountCoachView(cue: FirstCountTutorial.cue(at: game.elapsed, nextNote: game.nextNote, in: chart))
                     }
-                    PixelBandView(beat: beat, lastHand: game.lastHand, hitAge: game.elapsed - game.lastHitTime,
+                    PixelBandView(beat: beat, lastHand: strike?.hand, hitAge: game.elapsed - (strike?.time ?? -.infinity),
                                   take: game.take.number)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .overlay { feedback(beat: beat) }
@@ -30,7 +30,8 @@ struct SongPlayfield: View {
                 VStack(spacing: wide ? 8 : 12) {
                     patternLabel
                     sticking
-                    highway
+                    SongNoteHighway(chart: chart, elapsed: game.elapsed, beat: beat, firstVisible: game.firstVisible,
+                                    playedNotes: game.playedNotes, strikes: game.recentStrikes)
                         .frame(maxHeight: wide ? .infinity : 110)
                     pads
                         .frame(height: max(60, min(134, geometry.size.height * (wide ? 0.25 : 0.18))))
@@ -99,54 +100,12 @@ struct SongPlayfield: View {
         .accessibilityLabel(Text(verbatim: phrase.map(Rudiment.stickingToken).joined(separator: " ")))
     }
 
-    /// Both lanes scroll towards the same fixed strike line. Shape, row and label identify the hand.
-    private var highway: some View {
-        Canvas { context, size in
-            let target: CGFloat = 38
-            let secondsAhead = chart.initialBeatDuration * (size.width < 500 ? 3 : 4)
-            let speed = (size.width - target - 12) / secondsAhead
-            let side = min(22, max(12, speed * 0.09))
-            for (row, hand) in [Hand.left, .right].enumerated() {
-                let y = size.height * (row == 0 ? 0.28 : 0.73)
-                context.fill(Path(CGRect(x: target, y: y - 1, width: size.width - target, height: 2)),
-                             with: .color(.white.opacity(0.16)))
-                let text = Text(verbatim: hand.rawValue).font(.system(size: 15, weight: .black, design: .monospaced))
-                context.draw(text.foregroundStyle(hand == .left ? Self.mint : Self.apricot),
-                             at: CGPoint(x: 13, y: y))
-            }
-            context.fill(Path(CGRect(x: target - 1, y: 0, width: 3, height: size.height)),
-                         with: .color(.white.opacity(0.9)))
-            for index in game.firstVisible..<chart.notes.count {
-                let note = chart.notes[index]
-                let distance = Double(note.millisecond) / 1000 - game.elapsed
-                if distance > secondsAhead + 0.15 { break }
-                if game.playedNotes.contains(index) { continue }
-                let x = target + distance * speed
-                if x < target - 18 { continue }
-                let left = note.stroke.hand == .left
-                let y = size.height * (left ? 0.28 : 0.73)
-                let rect = CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side)
-                let color = left ? Self.mint : Self.apricot
-                let radius = left ? 0 : side / 2
-                context.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(color))
-                if note.stroke.accent {
-                    context.fill(Path(CGRect(x: x - 4, y: rect.minY - 5, width: 8, height: 3)), with: .color(.white))
-                }
-                if note.stroke.ornament == .flam {
-                    context.fill(Path(CGRect(x: rect.minX - 5, y: y - 3, width: 3, height: 6)), with: .color(color))
-                }
-            }
-        }
-        .background(panel)
-        .accessibilityHidden(true)
-    }
-
     private var pads: some View {
         ZStack {
             HStack(spacing: 10) {
                 ForEach([Hand.left, .right], id: \.self) { hand in
                     let color = hand == .left ? Self.mint : Self.apricot
-                    let struck = game.lastHand == hand && game.elapsed - game.lastHitTime < 0.12
+                    let struck = game.recentStrikes.contains { $0.hand == hand && game.elapsed - $0.time < 0.12 }
                     Text(verbatim: hand.rawValue)
                         .font(.system(size: 34, weight: .black, design: .monospaced))
                         .foregroundStyle(struck ? .black : color)

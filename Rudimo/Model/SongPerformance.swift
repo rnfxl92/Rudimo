@@ -34,8 +34,18 @@ final class SongPerformance {
     private(set) var firstVisible = 0
     private(set) var nextNote = 0
     private(set) var playedNotes: Set<Int> = []
-    private(set) var lastHand: Hand?
-    private(set) var lastHitTime = -Double.infinity
+    struct Strike {
+        static let lifetime: TimeInterval = 0.28
+        let hand: Hand
+        /// Audible song position when the user pressed, before input calibration.
+        let time: TimeInterval
+        let judgment: Judgment?
+
+        /// A matched note is ahead of the receiver for an early tap and centered for an on-time tap.
+        var secondsToNote: TimeInterval { -(judgment?.offsetMs ?? 0) / 1000 }
+    }
+
+    private(set) var recentStrikes: [Strike] = []
     private(set) var lastGrade: Grade?
     private(set) var judgmentTime = -Double.infinity
     var errorMessage: String?
@@ -100,9 +110,7 @@ final class SongPerformance {
             firstVisible = 0
             nextNote = 0
             playedNotes = []
-            lastHand = nil
             lastGrade = nil
-            lastHitTime = -.infinity
             judgmentTime = -.infinity
             elapsed = player.position(at: CACurrentMediaTime())
             phase = .playing
@@ -115,6 +123,9 @@ final class SongPerformance {
         guard phase == .playing, let audio, let chart else { return }
         guard audio.isRunning else { stopForAudioIssue(.outputChanged); return }
         elapsed = audio.position(at: hostTime)
+        if let first = recentStrikes.first, elapsed - first.time >= Strike.lifetime {
+            recentStrikes.removeAll { elapsed - $0.time >= Strike.lifetime }
+        }
         let ms = elapsed * 1000
         while firstVisible < chart.notes.count && Double(chart.notes[firstVisible].millisecond) < ms - 240 {
             firstVisible += 1
@@ -142,8 +153,7 @@ final class SongPerformance {
         guard phase == .playing, let audio else { return }
         let time = audio.position(at: hostTime)
         let judgment = score.tap(hand: hand, at: (time - inputOffset) * 1000)
-        lastHand = hand
-        lastHitTime = time
+        recentStrikes.append(Strike(hand: hand, time: time, judgment: judgment))
         if sound {
             let stroke = chart?.playedStroke(for: judgment)
             audio.hit(hand, accent: stroke?.accent == true, flam: stroke?.ornament == .flam)
@@ -159,6 +169,7 @@ final class SongPerformance {
         audio?.stop()
         audio = nil
         chart = nil
+        recentStrikes.removeAll(keepingCapacity: true)
         errorMessage = nil
         phase = .selection
     }

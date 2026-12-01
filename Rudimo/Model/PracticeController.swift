@@ -301,17 +301,16 @@ final class PracticeController {
         stop()
         if let bpm { self.bpm = bpm }
         challengeResult = nil
-        beginGame(.challenge)
+        beginGame(.challenge, input: settings.challengeInput)
     }
 
-    func startCalibration() {
+    func startCalibration(input: ChallengeInput? = nil) {
         stop()
         calibrationResult = nil
-        beginGame(.calibration)
+        beginGame(.calibration, input: input ?? settings.challengeInput)
     }
 
-    private func beginGame(_ mode: GameMode) {
-        let input = settings.challengeInput
+    private func beginGame(_ mode: GameMode, input: ChallengeInput) {
         guard input == .microphone else {
             startGame(mode, input: input)
             return
@@ -702,6 +701,7 @@ final class PracticeController {
         if mode == .calibration {
             mix.drumOn = false
             mix.metronomeOn = true
+            mix.metronomeVolume = max(0.5, mix.metronomeVolume)
             mix.groove = .off
             mix.clickAccents = ClickAccents(levels: [.normal])
             mix.subdivision = .quarters
