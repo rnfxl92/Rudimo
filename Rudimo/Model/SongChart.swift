@@ -142,6 +142,12 @@ struct SongChart {
         return Double(lower) + (ms - start) / (Double(beatMilliseconds[upper]) - start)
     }
 
+    /// A correctly played note supplies its recorded articulation. Free taps use an ordinary stroke.
+    func playedStroke(for judgment: Judgment?) -> Stroke? {
+        guard let judgment, judgment.grade.keepsCombo else { return nil }
+        return notes[judgment.note.strokeIndex].stroke
+    }
+
     func expectedNotes() -> [ExpectedNote] {
         notes.enumerated().map { index, note in
             ExpectedNote(time: Int64(note.millisecond), hand: note.stroke.hand, accent: note.stroke.accent,

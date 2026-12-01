@@ -13,6 +13,7 @@ let package = Package(
     targets: [
         .target(
             name: "RudimoAudio",
+            resources: [.copy("Resources/StageSnare")],
             swiftSettings: [.unsafeFlags(["-O"])]
         ),
     ]

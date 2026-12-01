@@ -144,7 +144,10 @@ final class SongPerformance {
         let judgment = score.tap(hand: hand, at: (time - inputOffset) * 1000)
         lastHand = hand
         lastHitTime = time
-        if sound { audio.hit(hand, accent: judgment?.note.accent == true) }
+        if sound {
+            let stroke = chart?.playedStroke(for: judgment)
+            audio.hit(hand, accent: stroke?.accent == true, flam: stroke?.ornament == .flam)
+        }
         if let judgment {
             playedNotes.insert(judgment.note.strokeIndex)
             lastGrade = judgment.grade

@@ -10,10 +10,7 @@ public final class SongAudioPlayer {
     private let engine = AVAudioEngine()
     private let track = AVAudioPlayerNode()
     private let countIn = AVAudioPlayerNode()
-    private let leftPad = AVAudioPlayerNode()
-    private let rightPad = AVAudioPlayerNode()
-    private let leftSnare: AVAudioPCMBuffer
-    private let rightSnare: AVAudioPCMBuffer
+    private let snare: StageSnare
     private let click: AVAudioPCMBuffer
     private let firstClick: AVAudioPCMBuffer
     private var startHost: TimeInterval?
@@ -29,20 +26,17 @@ public final class SongAudioPlayer {
             throw CocoaError(.fileReadCorruptFile)
         }
         duration = Double(file.length) / rate
-        leftSnare = try Self.buffer(SoundBank.snare(sampleRate: rate, hand: .left), format: mono)
-        rightSnare = try Self.buffer(SoundBank.snare(sampleRate: rate, hand: .right), format: mono)
+        snare = try StageSnare(in: engine)
         let clicks = SoundBank.metronomeSamples(sampleRate: rate, sound: .woodblock)
         click = try Self.buffer(clicks.normal, format: mono)
         firstClick = try Self.buffer(clicks.accent, format: mono)
 
-        for node in [track, countIn, leftPad, rightPad] {
+        for node in [track, countIn] {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: node === track ? format : mono)
         }
         track.volume = 0.78
         countIn.volume = 0.55
-        leftPad.pan = -0.35
-        rightPad.pan = 0.35
     }
 
     deinit {
@@ -67,8 +61,6 @@ public final class SongAudioPlayer {
         do {
             engine.prepare()
             try engine.start()
-            leftPad.play()
-            rightPad.play()
         } catch {
             stop()
             throw error
@@ -117,18 +109,17 @@ public final class SongAudioPlayer {
         return hostTime - startHost - fileDelay - latency
     }
 
-    public func hit(_ hand: Hand, accent: Bool) {
+    public func hit(_ hand: Hand, accent: Bool, flam: Bool = false) {
         guard ownsSession, engine.isRunning else { return }
-        let node = hand == .left ? leftPad : rightPad
-        node.volume = accent ? 0.36 : 0.21
-        node.scheduleBuffer(hand == .left ? leftSnare : rightSnare, at: nil,
-                            options: .interrupts, completionHandler: nil)
+        snare.hit(hand, accent: accent, flam: flam)
     }
 
     public func stop() {
         guard ownsSession else { return }
         startHost = nil
-        for node in [track, countIn, leftPad, rightPad] { node.stop() }
+        track.stop()
+        countIn.stop()
+        snare.stop()
         engine.stop()
         ownsSession = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

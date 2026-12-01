@@ -57,7 +57,7 @@ public enum GameSound: Sendable, Equatable {
     }
 }
 
-/// Procedurally synthesized one-shot samples (mono, Float), so the app ships without audio assets.
+/// Procedural one-shots for practice, challenge feedback and count-in clicks.
 enum SoundBank {
     static func makeSamples(sampleRate: Double, metronome: MetronomeSound) -> [[Float]] {
         var samples = Array(repeating: [Float](), count: SoundID.bassBase + Groove.bassRange.count)
@@ -124,7 +124,7 @@ enum SoundBank {
         }
     }
 
-    static func snare(sampleRate sr: Double, hand: Hand) -> [Float] {
+    private static func snare(sampleRate sr: Double, hand: Hand) -> [Float] {
         let count = Int(0.28 * sr)
         var out = [Float](repeating: 0, count: count)
         var noise = Noise(state: hand == .right ? 0x1234_5678 : 0x8765_4321)
