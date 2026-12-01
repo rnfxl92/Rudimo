@@ -49,11 +49,14 @@ struct Rudiment: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// Sticking text such as "R L R R  L R L L", grouped by beat.
-    var stickingText: String {
+    var stickingText: String { stickingText(flipped: false) }
+
+    /// The sticking as played with the lead switched: what a screen showing the flipped hands reads out.
+    func stickingText(flipped: Bool) -> String {
         var groups: [[String]] = Array(repeating: [], count: beats)
         for stroke in strokes {
             let beat = min(stroke.tick / Timing.ticksPerBeat, beats - 1)
-            groups[beat].append(Self.stickingToken(stroke))
+            groups[beat].append(Self.stickingToken(stroke.flipped(flipped)))
         }
         return groups.map { $0.joined(separator: " ") }.joined(separator: "  ")
     }

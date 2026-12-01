@@ -8,7 +8,7 @@ struct SongStageView: View {
     @State private var game: SongPerformance
     @State private var averageBPMs: [SongTake: Int] = [:]
     @State private var showsTouchCalibration = false
-    private let backdrop = Color(red: 0.045, green: 0.055, blue: 0.10)
+    private let backdrop = HighwayPaint.backdrop
 
     init(library: UserLibrary) {
         self.library = library

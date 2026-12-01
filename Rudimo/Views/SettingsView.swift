@@ -276,8 +276,8 @@ struct LegendView: View {
     var body: some View {
         List {
             Section {
-                legendRow(Stroke(tick: 0, hand: .right), String(localized: "오른손 스트로크 (파란색)"))
-                legendRow(Stroke(tick: 0, hand: .left), String(localized: "왼손 스트로크 (주황색)"))
+                legendRow(Stroke(tick: 0, hand: .right), String(localized: "오른손 스트로크"))
+                legendRow(Stroke(tick: 0, hand: .left), String(localized: "왼손 스트로크"))
             } header: {
                 Text(String(localized: "손"))
             } footer: {

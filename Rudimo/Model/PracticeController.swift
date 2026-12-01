@@ -75,6 +75,13 @@ final class PracticeController {
         }
     }
 
+    /// The lead of the cycle at the judgment line. A switch the player asks for (`flipped`) is only
+    /// played from a later cycle on; what follows the playback, like the sticking above a highway and
+    /// its spoken description, shows this one so it never disagrees with the notes.
+    var soundingFlipped: Bool { isPlaying ? soundingLead : flipped }
+    /// `leadAtTheLine` of the newest snapshot, kept so views are redrawn only when it changes.
+    private var soundingLead = false
+
     private(set) var isPlaying = false
     private(set) var playback = PlaybackSnapshot()
     private(set) var sessionSeconds: Double = 0
@@ -210,9 +217,47 @@ final class PracticeController {
         /// The current cycle followed by the ones scheduled after it. Ends early when the run
         /// (routine, challenge) ends. Random mode can't be predicted and repeats the current rudiment.
         var cycles: [CyclePreview]
+        /// The cycle played just before `cycles[0]`, when the highway was drawing while it played.
+        var passed: CycleTrail.Played?
         var isGap: Bool
         /// Tempo of the bar being heard (differs from `bpm` during ramps and right after a change).
         var bpm: Double
+    }
+
+    /// Remembers the cycle that was playing before the current one. The sequencer only looks ahead,
+    /// but what a cycle leaves on the highway outlives it by a moment: the receiver its last stroke
+    /// lit, and in a challenge a note that can still be hit late.
+    struct CycleTrail {
+        /// A cycle as it was heard: at the tempo of its bar.
+        struct Played {
+            var cycle: CyclePreview
+            var bpm: Double
+
+            /// How many times longer one of its ticks lasted than a tick does at `bpm`.
+            func stretch(at bpm: Double) -> Double { bpm / max(self.bpm, 1) }
+        }
+
+        private var run: Int?
+        private var current: Played?
+        /// The cycle before the current one; nil at the start of a run and after the highway was away.
+        private(set) var passed: Played?
+
+        /// Call with the cycle now playing and its tempo each time it is worked out; nil during the
+        /// count-in, when the first cycle is still a prediction.
+        mutating func advance(run: Int, to cycle: CyclePreview?, bpm: Double) {
+            defer {
+                self.run = run
+                current = cycle.map { Played(cycle: $0, bpm: bpm) }
+            }
+            guard let cycle, self.run == run, let last = current else {
+                passed = nil
+                return
+            }
+            // Asked again within the same cycle: what came before it hasn't changed.
+            if cycle.cycle == last.cycle.cycle { return }
+            // After a gap of more than one cycle nothing of the remembered one is left on screen.
+            passed = cycle.cycle == last.cycle.cycle + 1 ? last : nil
+        }
     }
 
     func livePlayhead(lookaheadCycles: Int = 4) -> LivePlayhead? {
@@ -220,7 +265,8 @@ final class PracticeController {
         let snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
         guard snap.run == currentRun, let bar = snap.bar else { return nil }
         let tick = bar.isCountIn ? snap.tick - Double(bar.ticks) : snap.tick
-        return LivePlayhead(tick: tick, cycles: upcomingCycles(after: snap, bar: bar, count: lookaheadCycles),
+        let cycles = upcomingCycles(after: snap, bar: bar, count: lookaheadCycles)
+        return LivePlayhead(tick: tick, cycles: cycles, passed: cycleTrail.passed,
                             isGap: !bar.isCountIn && bar.isGap, bpm: bar.bpm)
     }
 
@@ -251,6 +297,9 @@ final class PracticeController {
             result.append(CyclePreview(cycle: cycle.cycle, rudiment: rudiment, flipped: cycle.flipped, isGap: cycle.isGap))
         }
         previewCache = (key, result)
+        // During the count-in the first cycle is still a prediction (the lead can be switched before
+        // it is generated), so nothing is remembered yet.
+        cycleTrail.advance(run: snap.run, to: bar.isCountIn ? nil : result.first, bpm: bar.bpm)
         return result
     }
 
@@ -265,6 +314,7 @@ final class PracticeController {
     }
 
     @ObservationIgnored private var previewCache: (key: PreviewKey, cycles: [CyclePreview])?
+    @ObservationIgnored private var cycleTrail = CycleTrail()
 
     /// Call after the saved library was loaded late (see `UserLibrary.retryLoadIfBlocked`): the
     /// starting tempo was taken from the empty library.
@@ -525,6 +575,9 @@ final class PracticeController {
         _ = engine.drainExpected()  // Discard anything left over from a previous run.
         do {
             currentRun = try engine.start()
+            // Run numbers start over with every engine (one is discarded after a microphone game).
+            cycleTrail = CycleTrail()
+            soundingLead = flipped
         } catch {
             gameMode = nil
             game = nil
@@ -774,6 +827,7 @@ final class PracticeController {
             completedRoutine = routine
             return
         }
+        if snap.bar != nil, snap.leadAtTheLine != soundingLead { soundingLead = snap.leadAtTheLine }
         let shown = snap.heldAtNote(of: snap.rudimentID.flatMap(library.rudiment(id:)))
         if shown != playback {
             if snap.rudimentID != playback.rudimentID || Int(snap.bpm.rounded()) != segments.bpm {
