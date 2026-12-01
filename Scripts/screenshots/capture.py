@@ -115,15 +115,7 @@ def main():
     support = container / "Library/Application Support"
     support.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, str(HERE / "demo_data.py"), str(support / "userdata.json")], check=True)
-    # Settings are cleared through the simulator's own `defaults`, in both places the app reads them
-    # from: its container, and the device-wide file that `simctl spawn defaults write <bundle id>`
-    # writes. Deleting the container's file alone changes nothing when the app has just been used
-    # (the preferences daemon still holds its copy) or when the device-wide file has a value.
-    preferences = container / f"Library/Preferences/{BUNDLE}.plist"
-    for domain in (str(preferences)[:-len(".plist")], BUNDLE):
-        subprocess.run(["xcrun", "simctl", "spawn", args.udid, "defaults", "delete", domain], capture_output=True)
-    preferences.unlink(missing_ok=True)
-    subprocess.run(["xcrun", "simctl", "spawn", args.udid, "killall", "cfprefsd"], capture_output=True)
+    reset_settings(args.udid, container)
     subprocess.run(["xcrun", "simctl", "status_bar", args.udid, "override", "--time", "9:41",
                     "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3", "--cellularMode",
                     "active", "--cellularBars", "4", "--batteryState", "discharging", "--batteryLevel", "100"],
@@ -191,6 +183,25 @@ def main():
         capture_screens()
     if args.only != "screens":
         capture_stage()
+
+
+def reset_settings(udid, container):
+    """Clears the app's settings through the simulator's own `defaults`, in both places the app reads
+    them from: its container, and the device-wide file that `simctl spawn defaults write <bundle id>`
+    writes. Deleting the container's file alone changes nothing when the app has just been used (the
+    preferences daemon still holds its copy) or when the device-wide file has a value. Stops the run
+    if a setting survives: the screenshots would show it instead of the defaults."""
+    preferences = container / f"Library/Preferences/{BUNDLE}.plist"
+    domains = (str(preferences)[:-len(".plist")], BUNDLE)
+    for domain in domains:
+        subprocess.run(["xcrun", "simctl", "spawn", udid, "defaults", "delete", domain], capture_output=True)
+    preferences.unlink(missing_ok=True)
+    subprocess.run(["xcrun", "simctl", "spawn", udid, "killall", "cfprefsd"], capture_output=True)
+    for domain in domains:
+        left = subprocess.run(["xcrun", "simctl", "spawn", udid, "defaults", "read", domain, "practiceSettings.v1"],
+                              capture_output=True)
+        if left.returncode == 0:
+            sys.exit(f"the practice settings in {domain} could not be cleared")
 
 
 def set_system_language(udid, lang, locale):

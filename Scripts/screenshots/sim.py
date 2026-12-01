@@ -132,7 +132,14 @@ def has_overlay(image):
         beside = gray.crop((w // 2 - 330, 45, w // 2 - 230, 95))
         if sum(1 for p in box.getdata() if p < 5) > pill \
                 and sum(1 for p in beside.getdata() if p >= 8) > 0.6 * beside.width * beside.height:
-            return True
+            # Shaped like the pill too: about 120 pt wide (it measured 361 and 374 px) and clear of
+            # the top edge, where a black block hanging from the edge is not.
+            stretch = longest = 0
+            for x in range(w // 2 - 250, w // 2 + 250):
+                stretch = stretch + 1 if gray.getpixel((x, 70)) < 5 else 0
+                longest = max(longest, stretch)
+            if longest >= 300 and gray.getpixel((w // 2, 20)) >= 8:
+                return True
     for y in range(h - 50, h - 15):
         bar = sum(1 for x in range(w // 2 - 200, w // 2 + 200) if gray.getpixel((x, y)) < 160)
         if bar > 350 and bright(range(w // 2 - 330, w // 2 - 250), y) > 0.6 \

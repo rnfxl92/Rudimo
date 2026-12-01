@@ -15,6 +15,8 @@ struct PracticeView: View {
     /// it the line above the cards takes: the highway card is sized to the rest.
     @State private var visibleHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
+    /// Whether the highway had the screen to itself the last time it was laid out (see `highwayLayout`).
+    @State private var highwayWasAlone = false
 
     /// The roomy layout needs the width, not just a regular size class: next to an open sidebar on an
     /// iPad mini or an unfolded phone the detail column is about as narrow as a phone screen.
@@ -36,14 +38,16 @@ struct PracticeView: View {
     }
 
     /// `visible` is the scroll view's height and `header` the line above the card.
-    nonisolated static func highwayLayout(visible: CGFloat, header: CGFloat, padding: CGFloat, spacing: CGFloat) -> HighwayLayout {
+    nonisolated static func highwayLayout(visible: CGFloat, header: CGFloat, padding: CGFloat, spacing: CGFloat,
+                                          wasAlone: Bool = false) -> HighwayLayout {
         // What is left under the header, ending 12 pt above the transport bar.
         let under = visible - padding - header - spacing - 12
         // The card needs 300 pt: its pickers, the sticking and a highway worth watching. On a
-        // landscape phone a card that tall hid the judgment line under the transport bar. Whether
-        // the screen has the room is decided for a header of one line (20 pt), not the measured one:
-        // a header that wraps while playing must not turn the layout over.
-        if visible - padding - 20 - spacing - 12 >= 300 { return .card(height: max(300, under)) }
+        // landscape phone, or under a tall header, a card that tall hid the judgment line under the
+        // transport bar. Once the highway has the screen it keeps it until the card would fit with
+        // 80 pt to spare: a header that gains and loses a line while playing (random mode names the
+        // next rudiment) must not turn the layout over each time.
+        if under >= (wasAlone ? 380 : 300) { return .card(height: under) }
         return .alone(highway: max(180, visible - 16))
     }
 
@@ -52,7 +56,7 @@ struct PracticeView: View {
     private var currentHighwayLayout: HighwayLayout? {
         guard controller.settings.notationStyle == .highway, visibleHeight > 0 else { return nil }
         return Self.highwayLayout(visible: visibleHeight, header: headerHeight, padding: isRegular ? 28 : 16,
-                                  spacing: isRegular ? 24 : 16)
+                                  spacing: isRegular ? 24 : 16, wasAlone: highwayWasAlone)
     }
 
     /// A highway as tall as the screen can't be seen whole under the header: while it plays, the
@@ -162,6 +166,18 @@ struct PracticeView: View {
             }
             // The scroll view's frame already ends at the navigation bar and the transport bar.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            .onChange(of: currentHighwayLayout) { _, layout in
+                if case .alone = layout { highwayWasAlone = true } else { highwayWasAlone = false }
+            }
+            .onChange(of: headerHeight) {
+                // The header above a highway that has the screen grew or shrank (a lead switch adds a
+                // line): bring the highway back into place.
+                guard focusesHighway else { return }
+                Task { @MainActor in
+                    guard focusesHighway else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(Self.highwayID, anchor: .center) }
+                }
+            }
             .onChange(of: focusesHighway) {
                 // On the next turn: when the highway was only just selected or the screen just
                 // turned, the new layout has to be in place before it can be scrolled to. The state

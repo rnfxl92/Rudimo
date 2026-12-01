@@ -84,10 +84,18 @@ final class PracticeLayoutTests: XCTestCase {
         XCTAssertEqual(PracticeView.highwayLayout(visible: 272, header: 18, padding: 16, spacing: 16), .alone(highway: 256))
         // Never so short that the lanes have nothing to show.
         XCTAssertEqual(PracticeView.highwayLayout(visible: 150, header: 18, padding: 16, spacing: 16), .alone(highway: 180))
-        // A header that wraps to another line while playing (random mode names the next rudiment)
-        // doesn't turn the layout over: the screen's height decides, the card gives up the height.
+        // A tall header (large text, a long name in random mode) leaves the card too little on any
+        // screen: the highway takes the screen then as well.
+        XCTAssertEqual(PracticeView.highwayLayout(visible: 500, header: 250, padding: 16, spacing: 16), .alone(highway: 484))
+        // A header that gains a line while playing (random mode names the next rudiment) can push the
+        // card under 300 pt once. Losing the line again doesn't turn the layout back: the highway keeps
+        // the screen until the card would fit with room to spare.
         XCTAssertEqual(PracticeView.highwayLayout(visible: 400, header: 40, padding: 16, spacing: 16), .card(height: 316))
-        XCTAssertEqual(PracticeView.highwayLayout(visible: 400, header: 64, padding: 16, spacing: 16), .card(height: 300))
+        XCTAssertEqual(PracticeView.highwayLayout(visible: 400, header: 64, padding: 16, spacing: 16), .alone(highway: 384))
+        XCTAssertEqual(PracticeView.highwayLayout(visible: 400, header: 40, padding: 16, spacing: 16, wasAlone: true),
+                       .alone(highway: 384))
+        XCTAssertEqual(PracticeView.highwayLayout(visible: 700, header: 40, padding: 16, spacing: 16, wasAlone: true),
+                       .card(height: 616))
     }
 }
 

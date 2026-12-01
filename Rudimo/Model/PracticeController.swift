@@ -78,9 +78,10 @@ final class PracticeController {
     /// The lead of the cycle at the judgment line. A switch the player asks for (`flipped`) is only
     /// played from a later cycle on; what follows the playback, like the sticking above a highway and
     /// its spoken description, shows this one so it never disagrees with the notes.
-    var soundingFlipped: Bool { isPlaying ? soundingLead : flipped }
-    /// `leadAtTheLine` of the newest snapshot, kept so views are redrawn only when it changes.
-    private var soundingLead = false
+    var soundingFlipped: Bool { (isPlaying ? soundingLead : nil) ?? flipped }
+    /// `leadAtTheLine` of the newest snapshot, kept so views are redrawn only when it changes; nil
+    /// until a run's first bar is heard, while the highway still previews the lead asked for.
+    private var soundingLead: Bool?
 
     private(set) var isPlaying = false
     private(set) var playback = PlaybackSnapshot()
@@ -577,7 +578,7 @@ final class PracticeController {
             currentRun = try engine.start()
             // Run numbers start over with every engine (one is discarded after a microphone game).
             cycleTrail = CycleTrail()
-            soundingLead = flipped
+            soundingLead = nil
         } catch {
             gameMode = nil
             game = nil
