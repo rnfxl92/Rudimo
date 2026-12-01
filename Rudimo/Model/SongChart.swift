@@ -28,6 +28,8 @@ struct SongChart {
         let sections: [Section]
         let codaMilliseconds: [Int]
         let codaRudiment: Int?
+
+        var meter: Int { beatsPerBar ?? 4 }
     }
 
     let beatMilliseconds: [Int]
@@ -38,11 +40,36 @@ struct SongChart {
     var firstBeat: TimeInterval { Double(beatMilliseconds[0]) / 1000 }
     var initialBeatDuration: TimeInterval { Double(beatMilliseconds[4] - beatMilliseconds[0]) / 4000 }
 
+    /// The selector shares one background read of the measured pulses for all recordings.
+    static let averageBPMs = Task.detached(priority: .userInitiated) {
+        var tempos: [SongTake: Int] = [:]
+        for take in SongTake.allCases {
+            guard let chart = try? loadArrangement(for: take, in: .main) else { continue }
+            let beats = chart.beatMilliseconds
+            tempos[take] = bpm(beats.count - 1, from: beats[0], to: beats[beats.count - 1])
+        }
+        return tempos
+    }
+
     init(take: SongTake, bundle: Bundle = .main) throws {
+        let chart = try Self.loadArrangement(for: take, in: bundle)
+        let beats = chart.beatMilliseconds
+        let meter = chart.meter
+        beatMilliseconds = beats
+        beatsPerBar = meter
+        notes = try Self.arrange(chart, meter: meter)
+        let ends = chart.sections.dropFirst().map(\.bar) + [(beats.count - 1) / meter]
+        restMilliseconds = zip(chart.sections, ends).compactMap { section, end in
+            guard section.starts.isEmpty else { return nil }
+            return beats[section.bar * meter]..<beats[end * meter]
+        }
+    }
+
+    private static func loadArrangement(for take: SongTake, in bundle: Bundle) throws -> Arrangement {
         let data = try Data(contentsOf: take.resource("json", in: bundle))
         let chart = try JSONDecoder().decode(Arrangement.self, from: data)
         let beats = chart.beatMilliseconds
-        let meter = chart.beatsPerBar ?? 4
+        let meter = chart.meter
         guard meter > 0, beats.count >= 5, (beats.count - 1).isMultiple(of: meter),
               beats[0] >= 0, zip(beats, beats.dropFirst()).allSatisfy(<),
               Double(beats[beats.count - 1]) <= take.duration * 1000,
@@ -52,14 +79,7 @@ struct SongChart {
               zip(chart.codaMilliseconds, chart.codaMilliseconds.dropFirst()).allSatisfy(<) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        beatMilliseconds = beats
-        beatsPerBar = meter
-        notes = try Self.arrange(chart, meter: meter)
-        let ends = chart.sections.dropFirst().map(\.bar) + [(beats.count - 1) / meter]
-        restMilliseconds = zip(chart.sections, ends).compactMap { section, end in
-            guard section.starts.isEmpty else { return nil }
-            return beats[section.bar * meter]..<beats[end * meter]
-        }
+        return chart
     }
 
     private static func arrange(_ chart: Arrangement, meter: Int) throws -> [Note] {
@@ -130,18 +150,36 @@ struct SongChart {
         return notes
     }
 
-    /// Fractional beat for the drummer and lights, including the four clicks before track zero.
-    func beat(at seconds: TimeInterval) -> Double {
-        if seconds < firstBeat { return (seconds - firstBeat) / initialBeatDuration }
-        let ms = seconds * 1000
+    /// The interval starting at a pulse, clamped to the first or last measured interval.
+    private func beatInterval(at seconds: TimeInterval) -> Int {
         var lower = 0
         var upper = beatMilliseconds.count - 1
         while lower + 1 < upper {
             let middle = (lower + upper) / 2
-            if Double(beatMilliseconds[middle]) <= ms { lower = middle } else { upper = middle }
+            if Double(beatMilliseconds[middle]) / 1000 <= seconds { lower = middle } else { upper = middle }
         }
+        return lower
+    }
+
+    /// Fractional beat for the drummer and lights, including the four clicks before track zero.
+    func beat(at seconds: TimeInterval) -> Double {
+        if seconds < firstBeat { return (seconds - firstBeat) / initialBeatDuration }
+        let lower = beatInterval(at: seconds)
         let start = Double(beatMilliseconds[lower])
-        return Double(lower) + (ms - start) / (Double(beatMilliseconds[upper]) - start)
+        return Double(lower) + (seconds * 1000 - start) / (Double(beatMilliseconds[lower + 1]) - start)
+    }
+
+    /// Follow the audible count-in, then each whole bar. The free coda keeps the last bar's tempo.
+    func bpm(at seconds: TimeInterval) -> Int {
+        if seconds < firstBeat {
+            return Self.bpm(4, from: beatMilliseconds[0], to: beatMilliseconds[4])
+        }
+        let start = beatInterval(at: seconds) / beatsPerBar * beatsPerBar
+        return Self.bpm(beatsPerBar, from: beatMilliseconds[start], to: beatMilliseconds[start + beatsPerBar])
+    }
+
+    private static func bpm(_ beats: Int, from start: Int, to end: Int) -> Int {
+        Int((60_000 * Double(beats) / Double(end - start)).rounded())
     }
 
     struct BeatMark {

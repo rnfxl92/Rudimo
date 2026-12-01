@@ -5,6 +5,43 @@ import XCTest
 import RudimoAudio
 
 final class SongStageTests: XCTestCase {
+    func testSelectionTempoUsesTheMeasuredPulsesOfEachRecording() async throws {
+        let tempos = await SongChart.averageBPMs.value
+        XCTAssertEqual(Set(tempos.keys), Set(SongTake.allCases))
+        XCTAssertEqual(tempos[.firstCount], 78)
+        XCTAssertEqual(tempos[StageSong.backbeatSteps.first], 96)
+        XCTAssertEqual(tempos[StageSong.backbeatSteps.second], 97)
+        XCTAssertEqual(tempos[.first], 92)
+        XCTAssertEqual(tempos[.second], 94)
+        for take in SongTake.allCases {
+            let beats = try SongChart(take: take).beatMilliseconds
+            let measuredMinutes = Double(beats[beats.count - 1] - beats[0]) / 60_000
+            XCTAssertEqual(tempos[take], Int((Double(beats.count - 1) / measuredMinutes).rounded()), take.id)
+        }
+    }
+
+    func testLiveTempoFollowsTheCountInAndChangesOnlyOnBarLines() throws {
+        for take in SongTake.allCases {
+            let chart = try SongChart(take: take)
+            let beats = chart.beatMilliseconds
+            let meter = chart.beatsPerBar
+            let openingBPM = Int((60 / chart.initialBeatDuration).rounded())
+            XCTAssertEqual(chart.bpm(at: chart.firstBeat - 4 * chart.initialBeatDuration), openingBPM, take.id)
+            var finalBPM = openingBPM
+            for start in stride(from: 0, to: beats.count - 1, by: meter) {
+                let startTime = Double(beats[start]) / 1000
+                let endTime = Double(beats[start + meter]) / 1000
+                let bpm = Int((60_000 * Double(meter) / Double(beats[start + meter] - beats[start])).rounded())
+                XCTAssertEqual(chart.bpm(at: startTime), bpm, take.id)
+                XCTAssertEqual(chart.bpm(at: (startTime + endTime) / 2), bpm, take.id)
+                XCTAssertEqual(chart.bpm(at: endTime - 0.0001), bpm, take.id)
+                finalBPM = bpm
+            }
+            XCTAssertEqual(chart.bpm(at: Double(beats[beats.count - 1]) / 1000), finalBPM, take.id)
+            XCTAssertEqual(chart.bpm(at: take.duration), finalBPM, take.id)
+        }
+    }
+
     func testCatalogHasTwoDistinctPlayableRecordingsPerSong() throws {
         XCTAssertEqual(StageSong.all.count, 8)
         XCTAssertEqual(SongTake.allCases.count, 17)

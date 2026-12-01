@@ -5,6 +5,7 @@ struct SongStageView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PracticeController.self) private var practice
     @State private var game = SongPerformance()
+    @State private var averageBPMs: [SongTake: Int] = [:]
     @State private var showsTouchCalibration = false
     private let backdrop = Color(red: 0.045, green: 0.055, blue: 0.10)
 
@@ -31,6 +32,9 @@ struct SongStageView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showsTouchCalibration) {
             CalibrationView(touchOnly: true)
+        }
+        .task {
+            averageBPMs = await SongChart.averageBPMs.value
         }
         .task(id: game.phase) {
             guard game.phase == .playing else { return }
@@ -70,7 +74,13 @@ struct SongStageView: View {
                     Text(verbatim: "rnfxl92 / Suno").font(.caption.monospaced()).foregroundStyle(SongPlayfield.mint)
                 } else {
                     Text(verbatim: game.take.title).font(.headline)
-                    Text(verbatim: game.take.label).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(verbatim: game.take.label).foregroundStyle(.secondary)
+                        if let bpm = headerBPM {
+                            Text("\(bpm) BPM").foregroundStyle(SongPlayfield.mint).layoutPriority(1)
+                        }
+                    }
+                    .font(.caption.monospaced()).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -109,7 +119,7 @@ struct SongStageView: View {
                             Text(SongTake.firstCount.label).font(.subheadline)
                         }
                         Spacer()
-                        Text(verbatim: clock(SongTake.firstCount.duration)).font(.caption.monospacedDigit())
+                        Text(verbatim: takeDetails(.firstCount)).font(.caption.monospacedDigit())
                         Image(systemName: "chevron.right")
                     }
                     .padding(12).frame(maxWidth: .infinity, minHeight: 52)
@@ -163,12 +173,13 @@ struct SongStageView: View {
 
     private func takeButton(_ take: SongTake, song: StageSong) -> some View {
         let color = take.number == 1 ? SongPlayfield.mint : SongPlayfield.apricot
+        let details = takeDetails(take)
         return Button { start(take) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "play.fill").font(.caption.bold())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: take.label).font(.subheadline.monospaced().bold())
-                    Text(verbatim: clock(take.duration)).font(.caption.monospacedDigit())
+                    Text(verbatim: details).font(.caption.monospacedDigit())
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -180,7 +191,7 @@ struct SongStageView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(song.title) · \(take.label)"))
-        .accessibilityValue(Text(verbatim: clock(take.duration)))
+        .accessibilityValue(Text(verbatim: details))
         .accessibilityIdentifier(song.id == StageSong.snareParadiddle.id ? "song-take-\(take.number)" : "song-take-\(take.id)")
     }
 
@@ -247,6 +258,18 @@ struct SongStageView: View {
 
     private func start(_ take: SongTake) {
         game.start(take, offsetMs: practice.settings.inputOffsetMs)
+    }
+
+    private var headerBPM: Int? {
+        if game.phase == .playing, let chart = game.chart { return chart.bpm(at: game.elapsed) }
+        return averageBPMs[game.take]
+    }
+
+    private func takeDetails(_ take: SongTake) -> String {
+        let duration = clock(take.duration)
+        guard let bpm = averageBPMs[take] else { return duration }
+        let tempo = String(localized: "\(bpm) BPM")
+        return "\(tempo) · \(duration)"
     }
 
     private func clock(_ seconds: TimeInterval) -> String {
