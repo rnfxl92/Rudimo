@@ -4,10 +4,16 @@ struct SongStageView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PracticeController.self) private var practice
-    @State private var game = SongPerformance()
+    private let library: UserLibrary
+    @State private var game: SongPerformance
     @State private var averageBPMs: [SongTake: Int] = [:]
     @State private var showsTouchCalibration = false
     private let backdrop = Color(red: 0.045, green: 0.055, blue: 0.10)
+
+    init(library: UserLibrary) {
+        self.library = library
+        _game = State(initialValue: SongPerformance(onFinish: library.recordSong))
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -117,6 +123,9 @@ struct SongStageView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: SongTake.firstCount.title).font(.headline)
                             Text(SongTake.firstCount.label).font(.subheadline)
+                            if let best = bestText(for: .firstCount) {
+                                Text(verbatim: best).font(.caption.monospacedDigit())
+                            }
                         }
                         Spacer()
                         Text(verbatim: takeDetails(.firstCount)).font(.caption.monospacedDigit())
@@ -150,9 +159,7 @@ struct SongStageView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(verbatim: song.title).font(.headline)
                                 Spacer(minLength: 0)
-                                if let difficulty = song.difficulty {
-                                    Text(difficulty.title).font(.subheadline).foregroundStyle(.secondary)
-                                }
+                                Text(song.difficulty.title).font(.subheadline).foregroundStyle(.secondary)
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(.isHeader)
@@ -161,6 +168,7 @@ struct SongStageView: View {
                                     takeButton(take, song: song)
                                 }
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -174,16 +182,20 @@ struct SongStageView: View {
     private func takeButton(_ take: SongTake, song: StageSong) -> some View {
         let color = take.number == 1 ? SongPlayfield.mint : SongPlayfield.apricot
         let details = takeDetails(take)
+        let best = bestText(for: take)
         return Button { start(take) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "play.fill").font(.caption.bold())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: take.label).font(.subheadline.monospaced().bold())
                     Text(verbatim: details).font(.caption.monospacedDigit())
+                    if let best {
+                        Text(verbatim: best).font(.caption.monospacedDigit())
+                    }
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .leading)
             .foregroundStyle(color)
             .background(color.opacity(0.14))
             .overlay(alignment: .bottom) { Rectangle().fill(color).frame(height: 2) }
@@ -191,7 +203,7 @@ struct SongStageView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(song.title) · \(take.label)"))
-        .accessibilityValue(Text(verbatim: details))
+        .accessibilityValue(Text(verbatim: best.map { "\(details), \($0)" } ?? details))
         .accessibilityIdentifier(song.id == StageSong.snareParadiddle.id ? "song-take-\(take.number)" : "song-take-\(take.id)")
     }
 
@@ -202,6 +214,7 @@ struct SongStageView: View {
                     .aspectRatio(3.4, contentMode: .fit).clipped()
                 if game.take == .firstCount, let chart = game.chart {
                     FirstCountResultsView(lessons: FirstCountTutorial.results(chart: chart, score: game.score))
+                    bestResult
                     firstSongButton
                     replayButton.buttonStyle(.bordered).tint(SongPlayfield.mint)
                 } else {
@@ -214,6 +227,7 @@ struct SongStageView: View {
                         resultValue(String(localized: "정확도"), percentText(game.score.accuracy))
                         resultValue(String(localized: "최대 콤보"), game.score.maxCombo.formatted())
                     }
+                    bestResult
                     replayButton.buttonStyle(.borderedProminent).tint(SongPlayfield.mint).foregroundStyle(.black)
                 }
                 Button(String(localized: "곡 선택")) { game.leave() }
@@ -254,6 +268,19 @@ struct SongStageView: View {
             Text(value).font(.headline.monospacedDigit())
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var bestResult: some View {
+        if let best = bestText(for: game.take) {
+            Label(best, systemImage: "trophy").font(.subheadline.monospacedDigit())
+        }
+    }
+
+    private func bestText(for take: SongTake) -> String? {
+        guard let best = library.songBest(for: take) else { return nil }
+        let scoreText = best.score.formatted()
+        let rankText = best.rank.rawValue
+        return String(localized: "최고 \(scoreText)점 · \(rankText)등급")
     }
 
     private func start(_ take: SongTake) {

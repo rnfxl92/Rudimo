@@ -53,8 +53,11 @@ final class SongPerformance {
     @ObservationIgnored private var audio: SongAudioPlayer?
     @ObservationIgnored private var inputOffset: TimeInterval = 0
     @ObservationIgnored private var audioStops: AnyCancellable?
+    private let onFinish: (SongTake, Int, Double) -> Void
 
-    init(notificationCenter: NotificationCenter = .default) {
+    init(notificationCenter: NotificationCenter = .default,
+         onFinish: @escaping (SongTake, Int, Double) -> Void = { _, _, _ in }) {
+        self.onFinish = onFinish
         let interruptions = notificationCenter.publisher(for: AVAudioSession.interruptionNotification)
         let disconnections = notificationCenter.publisher(for: AVAudioSession.routeChangeNotification)
         audioStops = interruptions.merge(with: disconnections)
@@ -146,6 +149,7 @@ final class SongPerformance {
             audio.stop()
             self.audio = nil
             phase = .result
+            onFinish(take, score.score, score.accuracy)
         }
     }
 

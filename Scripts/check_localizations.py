@@ -61,7 +61,7 @@ def own_text(lit, interps):
 
 STRING_EXPRS={'BadgeCatalog.all.first { $0.id == id }?.title ?? id','day.label','error.localizedDescription','name',
  'next.name','outcome.rank.rawValue','rudiment.displayName','rudiment.stickingText','beatSticking',
- 'spokenSticking','levelTitle','formatDuration(seconds)'}
+ 'spokenSticking','levelTitle','formatDuration(seconds)','scoreText','rankText'}
 def spec(e):
     if e in STRING_EXPRS or e.startswith('percentText('): return '%@'
     return '%lld'

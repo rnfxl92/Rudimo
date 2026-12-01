@@ -15,14 +15,14 @@ struct StageSong: Identifiable, Sendable {
 
     let id: String
     let title: String
-    let difficulty: Difficulty?
+    let difficulty: Difficulty
     let first: SongTake
     let second: SongTake
 
     var takes: [SongTake] { [first, second] }
 
     private init(_ id: String, _ title: String, _ firstDuration: TimeInterval, _ secondDuration: TimeInterval,
-                 difficulty: Difficulty? = nil, lettered: Bool = false) {
+                 difficulty: Difficulty, lettered: Bool = false) {
         self.id = id
         self.title = title
         self.difficulty = difficulty
@@ -32,15 +32,15 @@ struct StageSong: Identifiable, Sendable {
                           label: lettered ? "Take B" : "Take 02", duration: secondDuration)
     }
 
-    static let snareParadiddle = StageSong("snare-paradiddle", "Snare Paradiddle", 196.760, 214.800)
+    static let snareParadiddle = StageSong("snare-paradiddle", "Snare Paradiddle", 196.760, 214.800, difficulty: .intermediate)
     static let backbeatSteps = StageSong("backbeat-steps", "Backbeat Steps", 118.800, 118.800, difficulty: .beginner)
 
     static let all: [StageSong] = [
         snareParadiddle,
         backbeatSteps,
-        StageSong("pocket-diddle", "Pocket Diddle", 62.600, 62.600, lettered: true),
-        StageSong("flam-parade", "Flam Parade", 59.520, 59.200),
-        StageSong("roll-circuit", "Roll Circuit", 60.0135, 60.000, lettered: true),
+        StageSong("pocket-diddle", "Pocket Diddle", 62.600, 62.600, difficulty: .intermediate, lettered: true),
+        StageSong("flam-parade", "Flam Parade", 59.520, 59.200, difficulty: .intermediate),
+        StageSong("roll-circuit", "Roll Circuit", 60.0135, 60.000, difficulty: .advanced, lettered: true),
         StageSong("clave-diddle", "Clave Diddle", 179.880, 166.480, difficulty: .intermediate),
         StageSong("neon-shuffle", "Neon Shuffle", 120.000, 102.160, difficulty: .intermediate),
         StageSong("sevenfold-drive", "Sevenfold Drive", 180.000, 179.920, difficulty: .advanced)
@@ -48,6 +48,15 @@ struct StageSong: Identifiable, Sendable {
 }
 
 struct SongTake: CaseIterable, Identifiable, Hashable, Sendable {
+    /// Score and accuracy are independent personal bests under the same scoring rules.
+    struct PersonalBest: Codable, Equatable {
+        let score: Int
+        let accuracy: Double
+        let scoringVersion: Int
+
+        var rank: ChallengeRank { ChallengeRank(accuracy: accuracy) }
+    }
+
     let id: String
     let title: String
     let number: Int

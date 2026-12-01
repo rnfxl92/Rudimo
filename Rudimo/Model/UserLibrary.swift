@@ -81,6 +81,7 @@ final class UserLibrary {
         var micChallengesPlayed = 0
         var routinesCompleted = 0
         var challengeHistory: [String: [ChallengeRecord]] = [:]
+        var songBests: [String: SongTake.PersonalBest] = [:]
 
         init() {}
 
@@ -89,7 +90,7 @@ final class UserLibrary {
 
         private enum CodingKeys: String, CodingKey {
             case customRudiments, stats, dailySeconds, customRoutines, xp, badges, dailyCompleted
-            case challengesPlayed, micChallengesPlayed, routinesCompleted, challengeHistory
+            case challengesPlayed, micChallengesPlayed, routinesCompleted, challengeHistory, songBests
         }
 
         /// Missing fields (older files) get defaults. Malformed *records* are skipped one by one and
@@ -117,6 +118,7 @@ final class UserLibrary {
             micChallengesPlayed = try c.decodeIfPresent(Int.self, forKey: .micChallengesPlayed) ?? 0
             routinesCompleted = try c.decodeIfPresent(Int.self, forKey: .routinesCompleted) ?? 0
             challengeHistory = try map(.challengeHistory)
+            songBests = try map(.songBests)
         }
 
         func encode(to encoder: Encoder) throws {
@@ -132,6 +134,7 @@ final class UserLibrary {
             try c.encode(micChallengesPlayed, forKey: .micChallengesPlayed)
             try c.encode(routinesCompleted, forKey: .routinesCompleted)
             try c.encode(challengeHistory, forKey: .challengeHistory)
+            try c.encode(songBests, forKey: .songBests)
         }
     }
 
@@ -156,6 +159,7 @@ final class UserLibrary {
     private(set) var routinesCompleted = 0
     /// Recent challenge results per rudiment (newest last, capped).
     private(set) var challengeHistory: [String: [ChallengeRecord]] = [:]
+    private var songBests: [String: SongTake.PersonalBest] = [:]
     static let historyLimit = 50
     /// Toasts waiting to be shown, oldest first.
     private(set) var celebrations: [Celebration] = []
@@ -209,6 +213,7 @@ final class UserLibrary {
             micChallengesPlayed = snapshot.micChallengesPlayed
             routinesCompleted = snapshot.routinesCompleted
             challengeHistory = snapshot.challengeHistory
+            songBests = snapshot.songBests
             // Data from before XP existed: credit past practice and stars once.
             xp = snapshot.xp ?? (Leveling.practiceXP(seconds: dailySeconds.values.reduce(0, +)) + totalStars * 20)
             if snapshot.xp == nil {
@@ -260,6 +265,21 @@ final class UserLibrary {
     }
 
     func stats(for id: String) -> RudimentStats { stats[id] ?? RudimentStats() }
+
+    func songBest(for take: SongTake) -> SongTake.PersonalBest? {
+        guard let best = songBests[take.id], best.scoringVersion == ScoreKeeper.scoringVersion else { return nil }
+        return best
+    }
+
+    func recordSong(_ take: SongTake, score: Int, accuracy: Double) {
+        let previous = songBest(for: take)
+        let best = SongTake.PersonalBest(score: max(score, previous?.score ?? 0),
+                                        accuracy: max(accuracy, previous?.accuracy ?? 0),
+                                        scoringVersion: ScoreKeeper.scoringVersion)
+        guard best != previous else { return }
+        songBests[take.id] = best
+        save()
+    }
 
     var totalSeconds: Double { dailySeconds.values.reduce(0, +) }
 
@@ -488,6 +508,7 @@ final class UserLibrary {
         snapshot.micChallengesPlayed = micChallengesPlayed
         snapshot.routinesCompleted = routinesCompleted
         snapshot.challengeHistory = challengeHistory
+        snapshot.songBests = songBests
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         Self.ioQueue.async {
             try? data.write(to: fileURL, options: .atomic)

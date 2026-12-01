@@ -98,7 +98,7 @@ struct ContentView: View {
             case .routineEditor(let routine): RoutineEditorView(original: routine)
             }
         }
-        .fullScreenCover(isPresented: $showsSongStage) { SongStageView() }
+        .fullScreenCover(isPresented: $showsSongStage) { SongStageView(library: library) }
     }
 
     private func openSongStage() {
