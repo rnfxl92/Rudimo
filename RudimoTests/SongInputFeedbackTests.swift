@@ -4,6 +4,36 @@ import XCTest
 import RudimoAudio
 
 final class SongInputFeedbackTests: XCTestCase {
+    @MainActor func testNotesFallTowardReceiversCenteredOverBothPads() {
+        for size in [CGSize(width: 360, height: 500), CGSize(width: 760, height: 155), CGSize(width: 802, height: 860)] {
+            let field = SongNoteHighway.Field(size: size, beatDuration: 0.55)
+            XCTAssertEqual(field.column(.left), size.width / 4)
+            XCTAssertEqual(field.column(.right), size.width * 3 / 4)
+            XCTAssertEqual(field.y(field.beatDuration * field.visibleBeats), 0, accuracy: 1e-8)
+            XCTAssertLessThan(field.y(0.4), field.y(0.2))
+            XCTAssertLessThan(field.y(0.2), field.targetY)
+            XCTAssertEqual(field.impactY(0), field.targetY)
+            XCTAssertGreaterThan(field.impactY(-0.12), field.targetY)
+            XCTAssertLessThan(field.impactY(-0.12), size.height)
+        }
+    }
+
+    @MainActor func testRapidStrokesInOneLaneRemainSeparate() throws {
+        let field = SongNoteHighway.Field(size: CGSize(width: 380, height: 500), beatDuration: 0.6)
+        let first = try XCTUnwrap(SongChart(take: .firstCount).notes.first)
+        func note(_ ms: Int, opposite: Bool = false) -> SongChart.Note {
+            var stroke = first.stroke
+            if opposite { stroke.hand = stroke.hand.flipped }
+            return SongChart.Note(millisecond: ms, stroke: stroke, rudiment: first.rudiment, strokeCount: first.strokeCount)
+        }
+        let notes = [note(100), note(125, opposite: true), note(150), note(600)]
+        let separation = field.y(0.10) - field.y(0.15)
+        XCTAssertLessThan(field.noteHeight(at: 0, in: notes), separation)
+        XCTAssertLessThan(field.noteHeight(at: 2, in: notes), separation)
+        XCTAssertEqual(field.noteHeight(at: 1, in: notes), field.side)
+        XCTAssertEqual(field.noteHeight(at: 3, in: notes), field.side)
+    }
+
     func testRulerFollowsRecordedBeatsThroughRestsAndStopsAtTheFreeEnding() throws {
         for take in SongTake.allCases {
             let chart = try SongChart(take: take)
