@@ -21,9 +21,9 @@ final class SongInputFeedbackTests: XCTestCase {
     @MainActor func testFallingSixteenthsHaveLargeHeadsAndRoomBetweenOnsets() {
         // Minimum distances in points for a portrait phone, a short landscape lane and an iPad.
         let layouts: [(size: CGSize, head: CGFloat, sixteenth: CGFloat)] = [
-            (CGSize(width: 360, height: 500), 50, 57),
-            (CGSize(width: 760, height: 155), 23, 27),
-            (CGSize(width: 802, height: 860), 69, 79)
+            (CGSize(width: 360, height: 500), 60, 72),
+            (CGSize(width: 760, height: 155), 28, 34),
+            (CGSize(width: 802, height: 860), 83, 99)
         ]
         for layout in layouts {
             for bpm in [78.0, 131.0] {
@@ -33,9 +33,20 @@ final class SongInputFeedbackTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(field.side, layout.head)
                 XCTAssertGreaterThanOrEqual(spacing, layout.sixteenth)
                 XCTAssertLessThan(field.side, spacing)
-                XCTAssertLessThan(field.targetY + (field.side + 6) / 2, layout.size.height)
+                XCTAssertGreaterThanOrEqual(field.receiverSide, field.side)
+                XCTAssertLessThanOrEqual(field.targetY + field.receiverSide / 2 + 2, layout.size.height)
             }
         }
+    }
+
+    @MainActor func testOrnamentsClearTheBeatRulerInNarrowSongLanes() {
+        let field = SongNoteHighway.Field(size: CGSize(width: 280, height: 960), beatDuration: 0.5)
+        let gutterLeft = (field.size.width - field.gutter) / 2
+        let gutterRight = (field.size.width + field.gutter) / 2
+        XCTAssertGreaterThan(field.side, 75)
+        XCTAssertGreaterThan(field.ornamentReach, 8)
+        XCTAssertLessThanOrEqual(field.column(.left) + field.side / 2 + 3 + field.ornamentReach, gutterLeft)
+        XCTAssertGreaterThanOrEqual(field.column(.right) - field.side / 2 - field.ornamentReach, gutterRight)
     }
 
     @MainActor func testRapidStrokesInOneLaneRemainSeparate() throws {
@@ -50,8 +61,8 @@ final class SongInputFeedbackTests: XCTestCase {
         let separation = field.y(0.10) - field.y(0.15)
         for index in [0, 2] {
             let height = field.noteHeight(at: index, in: notes)
-            XCTAssertGreaterThanOrEqual(height, 10)
-            XCTAssertGreaterThanOrEqual(separation - height, 7)
+            XCTAssertGreaterThanOrEqual(height, 14)
+            XCTAssertGreaterThanOrEqual(separation - height, 9)
         }
         XCTAssertEqual(field.noteHeight(at: 1, in: notes), field.side)
         XCTAssertEqual(field.noteHeight(at: 3, in: notes), field.side)

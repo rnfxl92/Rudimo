@@ -43,12 +43,21 @@ struct SongNoteHighway: View {
         let beatDuration: TimeInterval
 
         var targetY: CGFloat { size.height - min(62, size.height * 0.12) }
-        // Show 1¼ to 2½ beats ahead, aiming for 232 points between beats on a portrait phone.
-        var visibleBeats: CGFloat { min(2.5, max(1.25, targetY / 232)) }
+        // Show one to two beats ahead, aiming for 290 points between beats on a portrait phone.
+        var visibleBeats: CGFloat { min(2, max(1, targetY / 290)) }
         private var beatSpacing: CGFloat { targetY / visibleBeats }
         var speed: CGFloat { beatSpacing / beatDuration }
-        var side: CGFloat { min(80, size.width * 0.24, max(20, beatSpacing * 0.22)) }
+        var side: CGFloat { min(96, size.width * 0.28, max(24, beatSpacing * 0.21)) }
         var gutter: CGFloat { min(44, max(28, size.width * 0.085)) }
+
+        // Leave room for the pressed receiver's four-point outline below the judgment line.
+        var receiverSide: CGFloat { min(side + 6, max(0, 2 * (size.height - targetY) - 4)) }
+
+        // Limit the marks beside a head to the space left before the beat numbers in a narrow lane.
+        var ornamentReach: CGFloat {
+            let available = size.width / 4 - gutter / 2 - side / 2 - 3
+            return min(side * 0.32, max(0, available))
+        }
 
         func column(_ hand: Hand) -> CGFloat { size.width * (hand == .left ? 0.25 : 0.75) }
         func y(_ secondsToNote: TimeInterval) -> CGFloat { targetY - secondsToNote * speed }
@@ -126,7 +135,7 @@ struct SongNoteHighway: View {
             let x = field.column(hand)
             let y = field.targetY
             let pressed = strikes.contains { $0.hand == hand && elapsed - $0.time < 0.12 }
-            let receiver = shape(hand, x: x, y: y, side: field.side + 6)
+            let receiver = shape(hand, x: x, y: y, side: field.receiverSide)
             context.fill(receiver, with: .color(panel))
             if pressed { context.fill(receiver, with: .color(tint(hand).opacity(0.5))) }
             context.stroke(receiver, with: .color(pressed ? .white : tint(hand)), lineWidth: pressed ? 4 : 2)
@@ -148,11 +157,13 @@ struct SongNoteHighway: View {
             context.fill(shape(hand, x: x, y: y, side: field.side, height: height), with: .color(tint(hand)))
             if note.stroke.accent {
                 // Mark the accent beside the head so it cannot cover the next stroke in a roll.
-                let accent = CGRect(x: x + field.side / 2 + 3, y: y - 1.5, width: field.side * 0.32, height: 3)
+                let accent = CGRect(x: x + field.side / 2 + 3, y: y - 1.5, width: field.ornamentReach, height: 3)
                 context.fill(Path(accent), with: .color(.white))
             }
             if note.stroke.ornament == .flam {
-                let grace = shape(hand, x: x - field.side * 0.70, y: y + height * 0.36, side: field.side * 0.24)
+                let graceSide = field.ornamentReach * 0.75
+                let graceX = x - field.side / 2 - field.ornamentReach + graceSide / 2
+                let grace = shape(hand, x: graceX, y: y + height * 0.36, side: graceSide)
                 context.fill(grace, with: .color(tint(hand)))
             }
         }
