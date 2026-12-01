@@ -43,9 +43,11 @@ struct SongNoteHighway: View {
         let beatDuration: TimeInterval
 
         var targetY: CGFloat { size.height - min(62, size.height * 0.12) }
-        var visibleBeats: CGFloat { min(4, max(2, targetY / 145)) }
-        var speed: CGFloat { targetY / (beatDuration * visibleBeats) }
-        var side: CGFloat { min(64, size.width * 0.19, max(16, targetY / visibleBeats * 0.28)) }
+        // Show 1¼ to 2½ beats ahead, aiming for 232 points between beats on a portrait phone.
+        var visibleBeats: CGFloat { min(2.5, max(1.25, targetY / 232)) }
+        private var beatSpacing: CGFloat { targetY / visibleBeats }
+        var speed: CGFloat { beatSpacing / beatDuration }
+        var side: CGFloat { min(80, size.width * 0.24, max(20, beatSpacing * 0.22)) }
         var gutter: CGFloat { min(44, max(28, size.width * 0.085)) }
 
         func column(_ hand: Hand) -> CGFloat { size.width * (hand == .left ? 0.25 : 0.75) }
@@ -64,9 +66,10 @@ struct SongNoteHighway: View {
                 while notes.indices.contains(other) {
                     let neighbor = notes[other]
                     let gap = Double(abs(note.millisecond - neighbor.millisecond)) / 1000 * speed
-                    if gap * 0.76 >= height { break }
+                    let maxHeight = gap * 0.60
+                    if maxHeight >= height { break }
                     if neighbor.stroke.hand == note.stroke.hand {
-                        height = max(5, gap * 0.76)
+                        height = max(5, maxHeight)
                         break
                     }
                     other += step

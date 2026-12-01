@@ -18,6 +18,26 @@ final class SongInputFeedbackTests: XCTestCase {
         }
     }
 
+    @MainActor func testFallingSixteenthsHaveLargeHeadsAndRoomBetweenOnsets() {
+        // Minimum distances in points for a portrait phone, a short landscape lane and an iPad.
+        let layouts: [(size: CGSize, head: CGFloat, sixteenth: CGFloat)] = [
+            (CGSize(width: 360, height: 500), 50, 57),
+            (CGSize(width: 760, height: 155), 23, 27),
+            (CGSize(width: 802, height: 860), 69, 79)
+        ]
+        for layout in layouts {
+            for bpm in [78.0, 131.0] {
+                let beat = 60 / bpm
+                let field = SongNoteHighway.Field(size: layout.size, beatDuration: beat)
+                let spacing = field.y(0) - field.y(beat / 4)
+                XCTAssertGreaterThanOrEqual(field.side, layout.head)
+                XCTAssertGreaterThanOrEqual(spacing, layout.sixteenth)
+                XCTAssertLessThan(field.side, spacing)
+                XCTAssertLessThan(field.targetY + (field.side + 6) / 2, layout.size.height)
+            }
+        }
+    }
+
     @MainActor func testRapidStrokesInOneLaneRemainSeparate() throws {
         let field = SongNoteHighway.Field(size: CGSize(width: 380, height: 500), beatDuration: 0.6)
         let first = try XCTUnwrap(SongChart(take: .firstCount).notes.first)
@@ -28,8 +48,11 @@ final class SongInputFeedbackTests: XCTestCase {
         }
         let notes = [note(100), note(125, opposite: true), note(150), note(600)]
         let separation = field.y(0.10) - field.y(0.15)
-        XCTAssertLessThan(field.noteHeight(at: 0, in: notes), separation)
-        XCTAssertLessThan(field.noteHeight(at: 2, in: notes), separation)
+        for index in [0, 2] {
+            let height = field.noteHeight(at: index, in: notes)
+            XCTAssertGreaterThanOrEqual(height, 10)
+            XCTAssertGreaterThanOrEqual(separation - height, 7)
+        }
         XCTAssertEqual(field.noteHeight(at: 1, in: notes), field.side)
         XCTAssertEqual(field.noteHeight(at: 3, in: notes), field.side)
     }
