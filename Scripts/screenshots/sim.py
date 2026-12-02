@@ -16,10 +16,16 @@ class Simulator:
     def __init__(self, udid):
         self.udid = udid
 
-    def elements(self):
-        out = subprocess.run(["idb", "ui", "describe-all", "--udid", self.udid],
-                             capture_output=True, text=True, check=True).stdout
-        return json.loads(out or "[]")
+    def elements(self, attempts=5):
+        # Right after a reboot (every language change) idb can fail for a few seconds.
+        for attempt in range(attempts):
+            result = subprocess.run(["idb", "ui", "describe-all", "--udid", self.udid],
+                                    capture_output=True, text=True)
+            if result.returncode == 0:
+                return json.loads(result.stdout or "[]")
+            if attempt + 1 < attempts:
+                time.sleep(2)
+        result.check_returncode()
 
     @staticmethod
     def center(element):
@@ -59,7 +65,9 @@ class Simulator:
             if hits and hits[0][1] <= max_y:
                 return
             if attempt < attempts:
-                self.swipe(x, 1000, x, 600)
+                # Start where the element has to end up, so the swipe stays on the scroll view on
+                # every screen size.
+                self.swipe(x, max_y, x, max_y - 400)
         raise RuntimeError(f"could not bring {label!r} above y={max_y}")
 
     def swipe(self, x1, y1, x2, y2):
@@ -105,21 +113,63 @@ class Simulator:
 def has_overlay(image):
     """True when the simulator drew the Dynamic Island pill or the home indicator into a screenshot.
     Device screenshots show neither, and the simulator draws them only now and then. Both are dark
-    shapes on the light status bar or bottom edge (screenshots are taken in light mode)."""
+    shapes on the light status bar or bottom edge (screenshots are taken in light mode); on the dark
+    challenge stage the pill is black on very dark blue and the home indicator a light bar."""
     gray = image.convert("L")
     w, h = gray.size
 
     def bright(xs, y, level=200):
         return sum(1 for x in xs if gray.getpixel((x, y)) > level) / len(xs)
 
-    # The status bar is lighter than the pill even behind a sheet's dimming (about 195).
-    if w in (1320, 1206) and bright(range(10, 60), 70, level=150) > 0.6:
+    if w in (1320, 1206):
         box = gray.crop((w // 2 - 90, 45, w // 2 + 90, 95))
-        if sum(1 for p in box.getdata() if p < 40) > 0.6 * box.width * box.height:
+        pill = 0.6 * box.width * box.height
+        # The status bar is lighter than the pill even behind a sheet's dimming (about 195).
+        if bright(range(10, 60), 70, level=150) > 0.6 and sum(1 for p in box.getdata() if p < 40) > pill:
             return True
+        # On the dark challenge stage the pill is pure black on a very dark blue (about 14): faint,
+        # but there. A screen that is black all over has no pill to tell.
+        beside = gray.crop((w // 2 - 330, 45, w // 2 - 230, 95))
+        if sum(1 for p in box.getdata() if p < 5) > pill \
+                and sum(1 for p in beside.getdata() if p >= 8) > 0.6 * beside.width * beside.height:
+            # Shaped like the pill too: about 120 pt wide (it measured 361 and 374 px) and clear of
+            # the top edge, where a black block hanging from the edge is not.
+            stretch = longest = 0
+            for x in range(w // 2 - 250, w // 2 + 250):
+                stretch = stretch + 1 if gray.getpixel((x, 70)) < 5 else 0
+                longest = max(longest, stretch)
+            if longest >= 300 and gray.getpixel((w // 2, 20)) >= 8:
+                return True
     for y in range(h - 50, h - 15):
         bar = sum(1 for x in range(w // 2 - 200, w // 2 + 200) if gray.getpixel((x, y)) < 160)
         if bar > 350 and bright(range(w // 2 - 330, w // 2 - 250), y) > 0.6 \
                 and bright(range(w // 2 + 250, w // 2 + 330), y) > 0.6:
             return True
+
+    def light_bar(y):
+        # One unbroken light stretch across the middle, dark on both sides of it.
+        stretch = longest = 0
+        for x in range(w // 2 - 200, w // 2 + 200):
+            stretch = stretch + 1 if gray.getpixel((x, y)) > 180 else 0
+            longest = max(longest, stretch)
+        return longest > 350 and bright(range(w // 2 - 330, w // 2 - 250), y, level=100) < 0.2 \
+            and bright(range(w // 2 + 250, w // 2 + 330), y, level=100) < 0.2
+
+    # A light shape at the bottom of a dark screen can also be a label or a button, so the bar has to
+    # be as thin as the indicator too: 5 pt, which is 10 px on a 2x screen and 15 px on a 3x one (it
+    # was measured at rows h-39 to h-25 on the iPhone; the iPad simulator never drew it). It may sit
+    # anywhere in the bottom 60 px as long as the screen is dark again above and below it (three rows
+    # on, past the bar's soft edge).
+    def dark_row(y):
+        return bright(range(w // 2 - 200, w // 2 + 200), y, level=100) < 0.2
+
+    run = []
+    for y in range(h - 90, h - 2):
+        if light_bar(y):
+            run.append(y)
+            continue
+        if 8 <= len(run) <= 24 and run[0] >= h - 60 and run[-1] <= h - 4 \
+                and dark_row(run[0] - 3) and dark_row(run[-1] + 3):
+            return True
+        run = []
     return False

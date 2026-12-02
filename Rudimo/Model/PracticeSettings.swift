@@ -18,7 +18,8 @@ enum ChallengeInput: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum NotationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    case sticking, staff, highway
+    // In picker order: staff notation comes first and is the default.
+    case staff, sticking, highway
 
     var id: String { rawValue }
 
@@ -173,7 +174,7 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var pedal = PedalSettings()
 
     var gapClick = GapClickSettings()
-    var notationStyle: NotationStyle = .sticking
+    var notationStyle: NotationStyle = .staff
     var highwaySpeed: HighwaySpeed = .normal
     /// Tempo scale applied to routine steps, in percent.
     var routineTempoPercent = 100
@@ -182,6 +183,10 @@ struct PracticeSettings: Codable, Equatable, Sendable {
     var reminderEnabled = false
     var reminderHour = 19
     var reminderMinute = 0
+
+    /// Raised when a default changes in a way a saved value can't be told from a choice; see `init(from:)`.
+    var schemaVersion = PracticeSettings.currentSchemaVersion
+    static let currentSchemaVersion = 2
 
     /// Offset for the active challenge input.
     var activeInputOffsetMs: Double {
@@ -241,6 +246,7 @@ extension PracticeSettings {
         case challengeInput, micSensitivity, micEchoCancellation, micOffsetMs, gameSounds, pedal
         case gapClick, notationStyle, highwaySpeed, routineTempoPercent
         case reminderEnabled, reminderHour, reminderMinute
+        case schemaVersion
     }
 
     private enum LegacyKeys: String, CodingKey { case accentFirstBeat, subdivisionClicks }
@@ -288,6 +294,11 @@ extension PracticeSettings {
         load(.pedal, into: &pedal)
         load(.gapClick, into: &gapClick)
         load(.notationStyle, into: &notationStyle)
+        // Version 1 defaulted to sticking and saved it along with every other setting, so a saved
+        // "sticking" may never have been chosen. Staff notation became the default in version 2: move
+        // those over once. This value is saved back as version 2, so sticking picked afterwards stays.
+        let savedVersion = (try? c.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1
+        if savedVersion < 2, notationStyle == .sticking { notationStyle = .staff }
         load(.highwaySpeed, into: &highwaySpeed)
         load(.routineTempoPercent, into: &routineTempoPercent)
         load(.reminderEnabled, into: &reminderEnabled)

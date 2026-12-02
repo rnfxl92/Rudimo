@@ -11,6 +11,12 @@ struct PracticeView: View {
     @State private var historyRudiment: Rudiment?
 
     @State private var width: CGFloat = 0
+    /// What the scroll view shows between the navigation bar and the transport bar, and how much of
+    /// it the line above the cards takes: the highway card is sized to the rest.
+    @State private var visibleHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    /// Whether the highway had the screen to itself the last time it was laid out (see `highwayLayout`).
+    @State private var highwayWasAlone = false
 
     /// The roomy layout needs the width, not just a regular size class: next to an open sidebar on an
     /// iPad mini or an unfolded phone the detail column is about as narrow as a phone screen.
@@ -21,6 +27,47 @@ struct PracticeView: View {
     private var panelsSideBySide: Bool { isRegular && width >= Self.sideBySidePanelsWidth }
     static let sideBySidePanelsWidth: CGFloat = 860
     private var inChallenge: Bool { controller.gameMode == .challenge }
+
+    /// How the notation card shows the highway.
+    enum HighwayLayout: Equatable {
+        /// The card fits under the header and takes the height the screen has left.
+        case card(height: CGFloat)
+        /// A short screen (a landscape phone): the highway alone gets the screen's height, and the
+        /// screen scrolls to it when playback starts.
+        case alone(highway: CGFloat)
+    }
+
+    /// `visible` is the scroll view's height and `header` the line above the card.
+    nonisolated static func highwayLayout(visible: CGFloat, header: CGFloat, padding: CGFloat, spacing: CGFloat,
+                                          wasAlone: Bool = false) -> HighwayLayout {
+        // What is left under the header, ending 12 pt above the transport bar.
+        let under = visible - padding - header - spacing - 12
+        // The card needs 300 pt: its pickers, the sticking and a highway worth watching. On a
+        // landscape phone, or under a tall header, a card that tall hid the judgment line under the
+        // transport bar. Once the highway has the screen it keeps it until the card would fit with
+        // 80 pt to spare: a header that gains and loses a line while playing (random mode names the
+        // next rudiment) must not turn the layout over each time.
+        if under >= (wasAlone ? 380 : 300) { return .card(height: under) }
+        return .alone(highway: max(180, visible - 16))
+    }
+
+    /// How the highway is laid out at the moment; nil while another notation is shown or before
+    /// the screen has been measured.
+    private var currentHighwayLayout: HighwayLayout? {
+        guard controller.settings.notationStyle == .highway, visibleHeight > 0 else { return nil }
+        return Self.highwayLayout(visible: visibleHeight, header: headerHeight, padding: isRegular ? 28 : 16,
+                                  spacing: isRegular ? 24 : 16, wasAlone: highwayWasAlone)
+    }
+
+    /// A highway as tall as the screen can't be seen whole under the header: while it plays, the
+    /// screen moves to it.
+    private var focusesHighway: Bool {
+        if case .alone = currentHighwayLayout { return controller.isPlaying }
+        return false
+    }
+
+    private static let highwayID = "practice-highway"
+    private static let topID = "practice-top"
 
     var body: some View {
         Group {
@@ -57,7 +104,11 @@ struct PracticeView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: inChallenge)
         .safeAreaInset(edge: .bottom) {
-            TransportBar(large: isRegular)
+            // A challenge has its own stop button: with the bar under the pads, a thumb that slipped
+            // off a pad ended the run.
+            if !inChallenge {
+                TransportBar(large: isRegular)
+            }
         }
         .background {
             KeyboardPads(isActive: inChallenge) { hand, timestamp in
@@ -91,112 +142,193 @@ struct PracticeView: View {
         }
     }
 
-    /// Practice (and the challenge entry) when no challenge is running.
+    /// Practice (and the challenge entry) when no challenge is running: the notation first, what the
+    /// rudiment is, then the controls in the order they are reached for.
     private func practice(_ rudiment: Rudiment) -> some View {
-        ScrollView {
-            VStack(spacing: isRegular ? 24 : 16) {
-                header(rudiment)
-                notationCard(rudiment)
-                if panelsSideBySide {
-                    HStack(alignment: .top, spacing: 24) {
-                        TempoPanel(large: true)
-                            .frame(maxWidth: .infinity)
-                        QuickOptionsPanel(showOptions: $showOptions)
-                            .frame(maxWidth: .infinity)
-                    }
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
-                } else if isRegular {
-                    TempoPanel(large: true)
-                    QuickOptionsPanel(showOptions: $showOptions)
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
-                } else {
-                    ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
-                    TempoPanel(large: false)
-                    QuickOptionsPanel(showOptions: $showOptions)
+        let spacing: CGFloat = isRegular ? 24 : 16
+        let padding: CGFloat = isRegular ? 28 : 16
+        // The highway is a game board: it takes the height the screen has left, so its judgment line
+        // sits just above the transport bar. The other cards follow below it.
+        var cardHeight: CGFloat?
+        var highwayHeight: CGFloat?
+        switch currentHighwayLayout {
+        case .card(let height): cardHeight = height
+        case .alone(let highway): highwayHeight = highway
+        case nil: break
+        }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                cards(rudiment, spacing: spacing, cardHeight: cardHeight, highwayHeight: highwayHeight)
+                    .padding(padding)
+                    .frame(maxWidth: 1100)
+                    .frame(maxWidth: .infinity)
+                    .id(Self.topID)
+            }
+            // The scroll view's frame already ends at the navigation bar and the transport bar.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            .onChange(of: currentHighwayLayout) { _, layout in
+                if case .alone = layout { highwayWasAlone = true } else { highwayWasAlone = false }
+            }
+            .onChange(of: headerHeight) {
+                // The header above a highway that has the screen grew or shrank (a lead switch adds a
+                // line): bring the highway back into place.
+                guard focusesHighway else { return }
+                Task { @MainActor in
+                    guard focusesHighway else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(Self.highwayID, anchor: .center) }
                 }
             }
-            .padding(isRegular ? 28 : 16)
-            .frame(maxWidth: 1100)
-            .frame(maxWidth: .infinity)
+            .onChange(of: focusesHighway) {
+                // On the next turn: when the highway was only just selected or the screen just
+                // turned, the new layout has to be in place before it can be scrolled to. The state
+                // is read again then, should it have changed once more meanwhile.
+                Task { @MainActor in
+                    guard controller.isPlaying else { return }
+                    withAnimation(.snappy) {
+                        if focusesHighway {
+                            proxy.scrollTo(Self.highwayID, anchor: .center)
+                        } else {
+                            // Back to a layout that fits under the header (another notation, or the
+                            // screen turned upright) while still playing: show it from the top.
+                            proxy.scrollTo(Self.topID, anchor: .top)
+                        }
+                    }
+                }
+            }
         }
     }
-    private func header(_ rudiment: Rudiment) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Label(rudiment.category.title, systemImage: rudiment.category.symbol)
-                if let number = rudiment.number {
-                    Text("PAS #\(number)")
-                }
-                Text(String(localized: "\(rudiment.beats)박 반복"))
+
+    private func cards(_ rudiment: Rudiment, spacing: CGFloat, cardHeight: CGFloat?, highwayHeight: CGFloat?) -> some View {
+        VStack(spacing: spacing) {
+            header(rudiment)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+            notationCard(rudiment, highwayHeight: highwayHeight)
+                .frame(height: cardHeight)
+            if let guide = rudiment.guide {
+                RudimentGuideCard(guide: guide, large: isRegular)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            if panelsSideBySide {
+                HStack(alignment: .top, spacing: 24) {
+                    TempoPanel(large: true)
+                        .frame(maxWidth: .infinity)
+                    QuickOptionsPanel(showOptions: $showOptions)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                TempoPanel(large: isRegular)
+                QuickOptionsPanel(showOptions: $showOptions)
+            }
+            ChallengeCard(rudiment: rudiment, historyRudiment: $historyRudiment, openSongStage: openSongStage)
+        }
+    }
 
-            Text(rudiment.name)
-                .font(isRegular ? .largeTitle.bold() : .title2.bold())
-                .multilineTextAlignment(.center)
-
-            if controller.settings.random.enabled {
-                HStack(spacing: 6) {
-                    Image(systemName: "shuffle")
-                    if let next = controller.nextRudiment, controller.isPlaying {
-                        Text(String(localized: "다음: \(next.name)"))
-                    } else {
-                        Text(String(localized: "랜덤 모드 · \(controller.settings.random.everyCycles)회마다 변경"))
-                    }
+    /// One line under the title: what kind of rudiment this is, and on the trailing side what is
+    /// playing. The playing side is always laid out and only shown during playback, so pressing play
+    /// moves nothing on the screen.
+    private func header(_ rudiment: Rudiment) -> some View {
+        let playback = controller.playback
+        let meta = [rudiment.category.title, rudiment.number.map { "PAS #\($0)" },
+                    String(localized: "\(rudiment.beats)박 반복")].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label {
+                    Text(verbatim: meta)
+                } icon: {
+                    Image(systemName: rudiment.category.symbol)
                 }
                 .font(.subheadline)
-                .foregroundStyle(.tint)
+                .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    // Auto-flip turns the lead over while playing: its label is laid out for as long as
+                    // the mode is on, so a flip changes no heights.
+                    if controller.settings.autoFlipEvery > 0 {
+                        Label(String(localized: "왼손 리드"), systemImage: "arrow.left.arrow.right")
+                            .foregroundStyle(Hand.left.color)
+                            .opacity(controller.flipped ? 1 : 0)
+                            .accessibilityHidden(!controller.flipped)
+                    }
+                    if controller.settings.gapClick.enabled {
+                        Label(String(localized: "혼자 유지"), systemImage: "speaker.slash")
+                            .foregroundStyle(.orange)
+                            .opacity(controller.isPlaying && playback.bar?.isGap == true ? 1 : 0)
+                            .accessibilityHidden(!(controller.isPlaying && playback.bar?.isGap == true))
+                    }
+                    // Room for three digits, so a growing count doesn't rewrap the line beside it.
+                    ZStack(alignment: .trailing) {
+                        Text(String(localized: "반복 \(888)")).hidden()
+                        Text(String(localized: "반복 \(playback.cycle + 1)"))
+                    }
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .opacity(controller.isPlaying ? 1 : 0)
+                    .accessibilityHidden(!controller.isPlaying)
+                }
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
             }
+            modes
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func notationCard(_ rudiment: Rudiment) -> some View {
+    /// The practice modes that change what is on the staff or what is heard, when any is on.
+    @ViewBuilder private var modes: some View {
+        let random = controller.settings.random.enabled
+        let oneHand = controller.settings.handMode != .both
+        // With auto-flip on, the lead is shown on the line above instead (see `header`).
+        let leftLead = controller.flipped && controller.settings.autoFlipEvery == 0
+        if random || leftLead || oneHand {
+            FlowLayout(spacing: 12) {
+                if random {
+                    Label {
+                        if let next = controller.nextRudiment, controller.isPlaying {
+                            Text(String(localized: "다음: \(next.name)"))
+                        } else {
+                            Text(String(localized: "랜덤 모드 · \(controller.settings.random.everyCycles)회마다 변경"))
+                        }
+                    } icon: {
+                        Image(systemName: "shuffle")
+                    }
+                    .foregroundStyle(.tint)
+                }
+                if leftLead {
+                    Label(String(localized: "왼손 리드"), systemImage: "arrow.left.arrow.right")
+                        .foregroundStyle(Hand.left.color)
+                }
+                if oneHand {
+                    Label(controller.settings.handMode.title, systemImage: "hand.raised")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func notationCard(_ rudiment: Rudiment, highwayHeight: CGFloat?) -> some View {
         let playback = controller.playback
         let bar = playback.bar
         let isThisRudiment = playback.rudimentID == rudiment.id && bar != nil && bar?.isCountIn == false
+        let highway = controller.settings.notationStyle == .highway
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                if controller.flipped {
-                    Label(String(localized: "왼손 리드"), systemImage: "arrow.left.arrow.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Hand.left.color)
-                }
-                if controller.settings.handMode != .both {
-                    Label(controller.settings.handMode.title, systemImage: "hand.raised")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                if bar?.isGap == true {
-                    Label(String(localized: "혼자 유지"), systemImage: "speaker.slash")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                }
-                Spacer()
-                if controller.isPlaying {
-                    Text(String(localized: "반복 \(playback.cycle + 1)"))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
             NotationStylePicker()
-            RudimentNotation(rudiment: rudiment, playheadTick: isThisRudiment ? playback.tick : nil, large: isRegular)
+            RudimentNotation(rudiment: rudiment, playheadTick: isThisRudiment ? playback.tick : nil, large: isRegular,
+                             highwayFills: true, highwayHeight: highwayHeight)
+                .id(Self.highwayID)
         }
         .padding(isRegular ? 24 : 16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(alignment: controller.settings.notationStyle == .highway ? .topTrailing : .center) {
-            if let bar, bar.isCountIn {
+        .overlay {
+            // The highway counts in over its own lanes.
+            if !highway, let bar, bar.isCountIn {
                 let remaining = bar.ticks / Timing.ticksPerBeat - Int(playback.tick) / Timing.ticksPerBeat
-                let highway = controller.settings.notationStyle == .highway
-                // On the highway the notes are already approaching: keep the count small and out of the way.
                 Text("\(remaining)")
-                    .font(.system(size: highway ? 44 : (isRegular ? 120 : 80), weight: .heavy, design: .rounded))
+                    .font(.system(size: isRegular ? 120 : 80, weight: .heavy, design: .rounded))
                     .foregroundStyle(.tint)
-                    .padding(highway ? 16 : 0)
-                    .frame(maxWidth: highway ? nil : .infinity, maxHeight: highway ? nil : .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-                    .padding(highway ? 12 : 0)
                     .contentTransition(.numericText(countsDown: true))
                     .animation(.snappy, value: remaining)
             }
@@ -353,17 +485,50 @@ private struct TempoShortcut: ViewModifier {
 
 // MARK: - Quick options
 
+/// The switches reached for between repetitions, as small chips. Everything else is in the options
+/// sheet, which the title opens.
 struct QuickOptionsPanel: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var showOptions: Bool
 
     var body: some View {
         @Bindable var controller = controller
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                showOptions = true
+            } label: {
+                HStack(spacing: 4) {
+                    Text(String(localized: "연습 옵션"))
+                        .font(.headline)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
             Picker(String(localized: "손"), selection: $controller.settings.handMode) {
                 ForEach(HandMode.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+
+            FlowLayout(spacing: 8) {
+                chip(String(localized: "메트로놈"), systemImage: "metronome", isOn: $controller.settings.metronomeOn)
+                chip(String(localized: "드럼 소리"), systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
+                chip(String(localized: "카운트인"), systemImage: "4.circle",
+                     isOn: Binding(get: { controller.settings.countInBeats > 0 },
+                                   set: { controller.settings.countInBeats = $0 ? 4 : 0 }))
+                chip(String(localized: "가속 모드"), systemImage: "speedometer", isOn: $controller.settings.accel.enabled)
+                chip(String(localized: "랜덤"), systemImage: "shuffle", isOn: $controller.settings.random.enabled)
+                chip(String(localized: "자동 좌우 전환"), systemImage: "arrow.left.arrow.right.circle",
+                     isOn: Binding(get: { controller.settings.autoFlipEvery > 0 },
+                                   set: { controller.settings.autoFlipEvery = $0 ? 4 : 0 }))
+                chip(String(localized: "갭 클릭"), systemImage: "speaker.slash", isOn: $controller.settings.gapClick.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack {
                 Label(String(localized: "반주"), systemImage: "music.note.house")
@@ -374,45 +539,42 @@ struct QuickOptionsPanel: View {
                 }
                 .pickerStyle(.menu)
             }
-
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                toggleTile(String(localized: "메트로놈"), systemImage: "metronome", isOn: $controller.settings.metronomeOn)
-                toggleTile(String(localized: "드럼 소리"), systemImage: "speaker.wave.2", isOn: $controller.settings.drumSoundOn)
-                toggleTile(String(localized: "가속 모드"), systemImage: "speedometer", isOn: $controller.settings.accel.enabled)
-                toggleTile(String(localized: "랜덤"), systemImage: "shuffle", isOn: $controller.settings.random.enabled)
-                toggleTile(String(localized: "자동 좌우 전환"), systemImage: "arrow.left.arrow.right.circle",
-                           isOn: Binding(get: { controller.settings.autoFlipEvery > 0 },
-                                         set: { controller.settings.autoFlipEvery = $0 ? 4 : 0 }))
-                toggleTile(String(localized: "카운트인"), systemImage: "4.circle",
-                           isOn: Binding(get: { controller.settings.countInBeats > 0 },
-                                         set: { controller.settings.countInBeats = $0 ? 4 : 0 }))
-                toggleTile(String(localized: "갭 클릭"), systemImage: "speaker.slash",
-                           isOn: $controller.settings.gapClick.enabled)
-            }
-
-            Button {
-                showOptions = true
-            } label: {
-                Label(String(localized: "모든 연습 옵션"), systemImage: "slider.horizontal.3")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
     }
 
-    private func toggleTile(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
-        Button {
-            isOn.wrappedValue.toggle()
-        } label: {
+    private func chip(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            // Two lines for a name wider than the card at large text sizes; otherwise it would be cut.
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
         }
-        .buttonStyle(.bordered)
-        .tint(isOn.wrappedValue ? .accentColor : .secondary)
+        .toggleStyle(.button)
+        .buttonStyle(ChipStyle(isOn: isOn.wrappedValue, dark: colorScheme == .dark))
         .accessibilityValue(isOn.wrappedValue ? String(localized: "켜짐") : String(localized: "꺼짐"))
+    }
+}
+
+/// An option chip: filled with the accent color while on, a pale shape with a grey label while off.
+/// The system's toggled bordered button only changes hue; these differ in lightness by about 4:1, so
+/// the state reads without seeing the color. Both labels stay above 4.5:1 on their fill.
+private struct ChipStyle: ButtonStyle {
+    let isOn: Bool
+    let dark: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            // The accent color is deep in light mode and light in dark mode: white reads on the one,
+            // black on the other.
+            .foregroundStyle(isOn ? (dark ? Color.black : Color.white) : Color.primary.opacity(0.7))
+            .background(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Capsule())
     }
 }
 
@@ -430,6 +592,7 @@ struct ChallengeCard: View {
     var body: some View {
         let stats = library.stats(for: rudiment.id)
         let ladder = controller.ladderTarget(for: rudiment)
+        let hasRecord = stats.currentBestScore != nil || stats.bestAccuracy != nil || stats.ladderBPM != nil
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label(String(localized: "챌린지"), systemImage: "gamecontroller.fill")
@@ -445,18 +608,6 @@ struct ChallengeCard: View {
                     .buttonStyle(.borderless)
                 }
                 StarsView(stars: stats.bestStars ?? 0, size: 16)
-            }
-            Picker(String(localized: "입력"), selection: Binding(get: { controller.settings.challengeInput },
-                                            set: { controller.settings.challengeInput = $0 })) {
-                ForEach(ChallengeInput.allCases) { input in
-                    Label(input.title, systemImage: input == .microphone ? "mic" : "hand.tap").tag(input)
-                }
-            }
-            .pickerStyle(.segmented)
-            HStack(spacing: 16) {
-                record(String(localized: "최고 점수"), stats.currentBestScore.map(String.init) ?? "–")
-                record(String(localized: "최고 정확도"), stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
-                record(String(localized: "클리어 BPM"), stats.ladderBPM.map(String.init) ?? "–")
             }
             HStack(spacing: 10) {
                 Button {
@@ -479,19 +630,56 @@ struct ChallengeCard: View {
                 .buttonStyle(.bordered)
             }
             .controlSize(.large)
-            Text(controller.settings.challengeInput == .microphone
-                 ? String(localized: "\(PracticeController.challengeBeats)박 동안 실제 연습 패드를 치면 마이크로 타이밍을 채점해요. 스피커보다 이어폰을 쓰면 더 정확해요.")
-                 : String(localized: "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button(action: openSongStage) {
-                Label(String(localized: "곡 스테이지"), systemImage: "music.note.list")
+            // Records once there are some; until then, what a challenge is.
+            if hasRecord {
+                HStack(spacing: 16) {
+                    record(String(localized: "최고 점수"), stats.currentBestScore.map(String.init) ?? "–")
+                    record(String(localized: "최고 정확도"), stats.bestAccuracy.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                    record(String(localized: "클리어 BPM"), stats.ladderBPM.map(String.init) ?? "–")
+                }
+            } else {
+                Text(controller.settings.challengeInput == .microphone
+                     ? String(localized: "\(PracticeController.challengeBeats)박 동안 실제 연습 패드를 치면 마이크로 타이밍을 채점해요. 스피커보다 이어폰을 쓰면 더 정확해요.")
+                     : String(localized: "\(PracticeController.challengeBeats)박 동안 패드로 따라 치면 타이밍과 손 순서를 채점해요. 정확도 \(percentText(ScoreKeeper.ladderPassAccuracy)) 이상이면 다음 템포가 열려요."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("practice-song-stages")
+            // Side by side while both fit; at large text sizes the song stages link goes under the menu
+            // instead of being cut short.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    inputMenu
+                    Spacer(minLength: 8)
+                    songStagesLink.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    inputMenu
+                    songStagesLink
+                }
+            }
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var inputMenu: some View {
+        Picker(String(localized: "입력"), selection: Binding(get: { controller.settings.challengeInput },
+                                                        set: { controller.settings.challengeInput = $0 })) {
+            ForEach(ChallengeInput.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        // Longer names ("Bildschirm-Pads") wrapped inside the menu's button.
+        .fixedSize()
+    }
+
+    private var songStagesLink: some View {
+        Button(action: openSongStage) {
+            Label(String(localized: "곡 스테이지"), systemImage: "music.note.list")
+                .font(.subheadline)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("practice-song-stages")
     }
 
     private func record(_ title: String, _ value: String) -> some View {

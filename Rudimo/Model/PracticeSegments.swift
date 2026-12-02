@@ -119,6 +119,13 @@ struct PatternPlan: Equatable {
 }
 
 extension PlaybackSnapshot {
+    /// The lead of the cycle at the judgment line: the bar being heard, or during the count-in the
+    /// first cycle once it is generated (until then the lead the run started with).
+    var leadAtTheLine: Bool {
+        guard let bar, bar.isCountIn else { return flipped }
+        return upcomingBars.first { !$0.isCountIn }?.flipped ?? flipped
+    }
+
     /// The playhead as the screen shows it: held at the start of the current note, or of the beat
     /// during the count-in and rests. That is all the notation and the count-in read, and it changes
     /// a few times per beat instead of on every poll.

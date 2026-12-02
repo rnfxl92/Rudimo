@@ -16,18 +16,27 @@ struct StaffNotationView: View {
 
     var body: some View {
         let current = currentIndex
-        let notesPerBeat = max(1, (0..<rudiment.beats).map { beat in
-            rudiment.strokes.filter { $0.tick / Timing.ticksPerBeat == beat }.count
-        }.max() ?? 1)
+        // VoiceOver reads the hands as they are drawn, not as the pattern is stored.
+        let spokenSticking = rudiment.stickingText(flipped: flipped)
+        let beats = (0..<rudiment.beats).map { strokes(inBeat: $0) }
+        let notesPerBeat = max(1, beats.map(\.count).max() ?? 1)
+        // One set of metrics for the whole rudiment, so every row of beats has the same height.
+        let metrics = StaffMetrics(
+            space: large ? 10 : 8,
+            hasAccents: rudiment.strokes.contains(where: \.accent),
+            hasTuplets: beats.contains { beat in
+                !BeatRhythm(offsets: beat.map { $0.stroke.tick % Timing.ticksPerBeat }).tuplets.isEmpty
+            },
+            hasDrags: rudiment.strokes.contains { $0.ornament == .drag })
         BeatGridLayout(minCellWidth: max(large ? 150 : 110, CGFloat(notesPerBeat) * (large ? 34 : 26)), spacing: 10) {
-            ForEach(0..<rudiment.beats, id: \.self) { beat in
-                StaffBeat(strokes: strokes(inBeat: beat), isLastBeat: beat == rudiment.beats - 1,
-                          current: current, flipped: flipped, large: large)
-                    .frame(height: large ? 150 : 118)
+            ForEach(Array(beats.enumerated()), id: \.offset) { beat, strokes in
+                StaffBeat(strokes: strokes, isLastBeat: beat == rudiment.beats - 1,
+                          current: current, flipped: flipped, metrics: metrics)
+                    .frame(height: metrics.height)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "스티킹: \(rudiment.stickingText)"))
+        .accessibilityLabel(String(localized: "스티킹: \(spokenSticking)"))
     }
 
     private func strokes(inBeat beat: Int) -> [(index: Int, stroke: Stroke)] {
@@ -133,12 +142,47 @@ struct BeatRhythm: Equatable {
     var tupletLabel: String? { tuplets.first?.label }
 }
 
+/// Vertical layout of a staff cell for a staff space of `space` points. The drawing and the cell's
+/// height read the same offsets, so nothing drawn above or below the staff can fall outside the cell.
+struct StaffMetrics: Equatable {
+    let space: CGFloat
+    /// Whether any note of the rudiment is accented, or sits in a tuplet.
+    let hasAccents: Bool
+    let hasTuplets: Bool
+    /// Whether any note is a drag: its two grace notes need room before the first note of a beat.
+    var hasDrags = false
+
+    /// Stems rise this many spaces above the first staff line; the primary beam sits at their top.
+    static let stemRise: CGFloat = 2.6
+    /// The accent's centerline above the stem top, in spaces.
+    static let accentRise: CGFloat = 1.3
+    /// A tuplet number's centerline above the stem top: just clear of the beam, or of an accent in its group.
+    static func tupletRise(accented: Bool) -> CGFloat { accented ? 2.6 : 1.1 }
+
+    /// Room above the first staff line for the stems and beams, then for the marks this rudiment has.
+    var headroom: CGFloat {
+        var rise = Self.stemRise + 0.6
+        if hasAccents { rise = max(rise, Self.stemRise + Self.accentRise + 0.75) }
+        if hasTuplets { rise = max(rise, Self.stemRise + Self.tupletRise(accented: hasAccents) + 0.95) }
+        return rise * space
+    }
+
+    /// Room on each side of a beat `width` points wide: a share of the width, and never less than the
+    /// grace notes of a drag reach to the left of their note.
+    func sidePad(width: CGFloat) -> CGFloat { max(width * 0.14, hasDrags ? space * 2.7 : 0) }
+
+    /// Y of the first staff line.
+    var firstLine: CGFloat { headroom }
+    /// Headroom, the four spaces of the staff, then the sticking letters under it.
+    var height: CGFloat { headroom + space * 4 + space * 3.2 }
+}
+
 private struct StaffBeat: View {
     let strokes: [(index: Int, stroke: Stroke)]
     let isLastBeat: Bool
     let current: Int?
     let flipped: Bool
-    let large: Bool
+    let metrics: StaffMetrics
 
     var body: some View {
         Canvas { context, size in
@@ -147,10 +191,10 @@ private struct StaffBeat: View {
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize) {
-        let s: CGFloat = large ? 9 : 7                 // staff space
-        let top = size.height * 0.30                  // first staff line
+        let s = metrics.space                         // staff space
+        let top = metrics.firstLine                   // first staff line
         let noteY = top + 1.5 * s                     // snare: third space from the bottom
-        let stemTop = top - 2.6 * s
+        let stemTop = top - StaffMetrics.stemRise * s
         let ink = Color.primary
 
         // Staff lines run edge to edge so neighbouring beats join up.
@@ -164,7 +208,7 @@ private struct StaffBeat: View {
                            with: .color(ink), lineWidth: 1.5)
         }
 
-        let pad = size.width * 0.14
+        let pad = metrics.sidePad(width: size.width)
         let usable = size.width - 2 * pad
         func x(_ offset: Int) -> CGFloat { pad + CGFloat(offset) / CGFloat(Timing.ticksPerBeat) * usable }
 
@@ -221,7 +265,7 @@ private struct StaffBeat: View {
 
             // Accent above the beams.
             if stroke.accent {
-                let ay = stemTop - s * 1.3
+                let ay = stemTop - s * StaffMetrics.accentRise
                 var accent = Path()
                 accent.move(to: CGPoint(x: stemXs[i] - s * 0.9, y: ay - s * 0.45))
                 accent.addLine(to: CGPoint(x: stemXs[i] + s * 0.3, y: ay))
@@ -232,16 +276,29 @@ private struct StaffBeat: View {
             // Grace notes (from the other hand) just before the main note.
             let graces = stroke.ornament == .flam ? 1 : stroke.ornament == .drag ? 2 : 0
             if graces > 0 {
-                drawGraces(context, count: graces, mainX: cx, noteY: noteY, s: s, color: color)
+                // Lit, the grace notes take the color of the hand that plays them, like their letters.
+                drawGraces(context, count: graces, mainX: cx, noteY: noteY, s: s,
+                           color: isCurrent ? stroke.hand.flipped.color : ink)
             }
 
-            // Sticking below the staff.
-            let label = (stroke.ornament == .flam ? stroke.hand.flipped.rawValue.lowercased()
-                         : stroke.ornament == .drag ? String(repeating: stroke.hand.flipped.rawValue.lowercased(), count: 2) : "")
-                + stroke.hand.rawValue
-            context.draw(Text(label).font(.system(size: s * 1.5, weight: stroke.accent ? .heavy : .semibold, design: .rounded))
-                            .foregroundStyle(stroke.hand.color),
-                         at: CGPoint(x: cx, y: top + 4 * s + s * 2))
+            // Sticking below the staff: the main letter sits under its notehead.
+            let letterY = top + 4 * s + s * 2
+            let letter = context.resolve(Text(stroke.hand.rawValue)
+                .font(.system(size: s * 1.5, weight: stroke.accent ? .heavy : .semibold, design: .rounded))
+                .foregroundStyle(stroke.hand.color))
+            let letterSize = letter.measure(in: size)
+            context.draw(letter, at: CGPoint(x: cx, y: letterY))
+            if graces > 0 {
+                // Grace letters go before it, smaller and in the color of the hand that plays them, as in
+                // the sticking view: at full size a lowercase "l" next to "R" reads as "IR".
+                let graceHand = stroke.hand.flipped
+                let grace = context.resolve(Text(String(repeating: graceHand.rawValue.lowercased(), count: graces))
+                    .font(.system(size: s * 1.05, weight: .bold, design: .rounded))
+                    .foregroundStyle(graceHand.color))
+                let baseline = letterY - letterSize.height / 2 + letter.firstBaseline(in: size)
+                context.draw(grace, at: CGPoint(x: cx - letterSize.width / 2 - 1, y: baseline - grace.firstBaseline(in: size)),
+                             anchor: .topTrailing)
+            }
         }
 
         // Beams: the primary beam joins every beamed note; deeper levels join neighbours that share them.
@@ -285,7 +342,7 @@ private struct StaffBeat: View {
             let midX = (stemXs[group.notes.lowerBound] + stemXs[group.notes.upperBound - 1]) / 2
             let accented = group.notes.contains { strokes[$0].stroke.accent }
             context.draw(Text(group.label).font(.system(size: s * 1.3, weight: .semibold).italic()).foregroundStyle(.secondary),
-                         at: CGPoint(x: midX, y: stemTop - s * (accented ? 2.6 : 1.1)))
+                         at: CGPoint(x: midX, y: stemTop - s * StaffMetrics.tupletRise(accented: accented)))
         }
     }
 

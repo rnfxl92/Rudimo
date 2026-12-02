@@ -7,11 +7,19 @@ struct RudimentNotation: View {
     let rudiment: Rudiment
     var playheadTick: Double?
     var large = false
+    /// The highway takes all the height it is offered (the practice screen sizes its card to the
+    /// screen); otherwise it has a fixed height.
+    var highwayFills = false
+    /// With `highwayFills`, a height the screen gives the highway itself instead of its card.
+    var highwayHeight: CGFloat?
 
     var body: some View {
         switch controller.settings.notationStyle {
         case .highway:
-            HighwayView(rudiment: rudiment, large: large)
+            let takesOffer = highwayFills && highwayHeight == nil
+            RudimentHighway(rudiment: rudiment, playheadTick: playheadTick, large: large)
+                .frame(height: highwayFills ? highwayHeight : (large ? 440 : 340))
+                .frame(minHeight: takesOffer ? 160 : nil, maxHeight: takesOffer ? .infinity : nil)
         case .staff:
             StaffNotationView(rudiment: rudiment, flipped: controller.flipped, playheadTick: playheadTick, large: large)
         case .sticking:
@@ -47,10 +55,6 @@ struct NotationStylePicker: View {
             }
         }
     }
-}
-
-extension Hand {
-    var color: Color { self == .right ? .blue : .orange }
 }
 
 /// How one beat of sticking is counted: the beat split into the fewest equal slots that put every
@@ -140,7 +144,7 @@ struct NotationView: View {
         var slotWidth = minCell / CGFloat(slots)
         if width > 0 {
             // The same column count BeatGridLayout picks; 8 pt is the cell's horizontal padding.
-            let columns = max(1, min(beats, Int(width / minCell)))
+            let columns = BeatGridLayout.columns(fitting: Int(width / minCell), count: beats)
             slotWidth = min(slotWidth, (width / CGFloat(columns) - 8) / CGFloat(slots))
         }
         return min(maxSize, max(10, slotWidth * 0.62))
@@ -355,14 +359,18 @@ struct BeatGridLayout: Layout {
     var minCellWidth: CGFloat
     var spacing: CGFloat
 
-    private func columns(width: CGFloat, count: Int) -> Int {
-        guard width.isFinite else { return max(1, count) }
-        return max(1, min(count, Int(width / minCellWidth)))
+    /// Columns for `count` cells when `fitting` of them fit side by side: as many as fit, then as few
+    /// as keep that number of rows, so four beats where three fit wrap 2 + 2 rather than 3 + 1.
+    static func columns(fitting: Int, count: Int) -> Int {
+        guard count > 0 else { return 1 }
+        let fit = max(1, min(count, fitting))
+        let rows = (count + fit - 1) / fit
+        return (count + rows - 1) / rows
     }
 
     private func rows(width: CGFloat, subviews: Subviews) -> (cellWidth: CGFloat, heights: [CGFloat], columns: Int) {
         let total = width.isFinite ? width : minCellWidth * CGFloat(subviews.count)
-        let columns = columns(width: total, count: subviews.count)
+        let columns = Self.columns(fitting: Int(total / minCellWidth), count: subviews.count)
         let cellWidth = total / CGFloat(columns)
         var heights: [CGFloat] = []
         for start in stride(from: 0, to: subviews.count, by: columns) {

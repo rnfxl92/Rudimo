@@ -42,24 +42,20 @@ LOCALES = {
     "ru": ("ru", "ru_RU", "ru", "ru"),
 }
 
-# Points (or screenshot pixels for the boxes) that differ per device.
+# Points that differ per device.
 LAYOUT = {
     "iphone": dict(
         to_library=lambda s: (s.tap_point(41, 84), s.scroll_to_top()),  # back from the practice screen
-        notation=(219, 238),
-        reveal_challenge=None,  # the challenge buttons are on screen
-        # Boxes in screenshot pixels: score digits, combo digits, judgment title, a patch of highway.
-        score=(60, 420, 660, 520), combo=(1080, 410, 1260, 520), title=(360, 440, 960, 560),
-        highway=(100, 900, 1220, 1500),
-        # Largest blur ratios still sharp: settled digits measure about 0.34 (score) and 0.13 (combo).
-        sharp=(0.5, 0.5)),
+        # The challenge card is the last one: lift it above the transport bar. Swipe in the margin
+        # beside the cards, where no slider or button is under the finger.
+        reveal_challenge=dict(max_y=760, x=10),
+        # Largest blur ratios still sharp (score, combo): settled digits measure 0.06 to 0.08 on both
+        # devices, rolling ones 0.11 and up.
+        sharp=(0.11, 0.10)),
     "ipad": dict(
         to_library=lambda s: None,  # the sidebar is always there
-        notation=(680, 250),
-        reveal_challenge=dict(max_y=1150, x=680),  # lift the challenge buttons above the transport bar
-        score=(720, 230, 1100, 350), combo=(1830, 230, 1990, 340), title=(1180, 240, 1600, 360),
-        highway=(800, 900, 1900, 1400),
-        sharp=(0.15, 0.4)),  # settled: about 0.10 and 0.15
+        reveal_challenge=dict(max_y=1150, x=680),  # lift the challenge card above the transport bar
+        sharp=(0.11, 0.10)),
 }
 
 
@@ -119,8 +115,7 @@ def main():
     support = container / "Library/Application Support"
     support.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, str(HERE / "demo_data.py"), str(support / "userdata.json")], check=True)
-    (container / f"Library/Preferences/{BUNDLE}.plist").unlink(missing_ok=True)
-    subprocess.run(["xcrun", "simctl", "spawn", args.udid, "killall", "cfprefsd"], capture_output=True)
+    reset_settings(args.udid, container)
     subprocess.run(["xcrun", "simctl", "status_bar", args.udid, "override", "--time", "9:41",
                     "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3", "--cellularMode",
                     "active", "--cellularBars", "4", "--batteryState", "discharging", "--batteryLevel", "100"],
@@ -138,9 +133,8 @@ def main():
         time.sleep(1.5)
         shot("06-progress")
 
-        # Staff notation while playing.
+        # Staff notation (the default style) while playing.
         launch("builtin.single-ratamacue")
-        sim.tap_point(*layout["notation"])
         sim.tap_until(L("재생"), appears=L("정지"))
         time.sleep(3)
         shot("03-practice-staff")
@@ -148,6 +142,7 @@ def main():
 
         # Challenge history of the Single Paradiddle.
         launch("builtin.single-paradiddle")
+        sim.scroll_above(L("기록"), **layout["reveal_challenge"])
         sim.tap(L("기록"))
         time.sleep(1.5)
         shot("04-history")
@@ -158,18 +153,23 @@ def main():
         # A run without a usable frame is played again.
         for attempt in range(4):
             launch("builtin.flamacue")
-            if layout["reveal_challenge"]:
-                sim.scroll_above(L("지금 템포 (%lld)", 90), **layout["reveal_challenge"])
+            sim.scroll_above(L("지금 템포 (%lld)", 90), **layout["reveal_challenge"])
             sim.tap_until(L("지금 템포 (%lld)", 90), appears=L("정지"))
             tapped = time.monotonic()
             time.sleep(11)
+            try:
+                boxes = stage_boxes(sim)
+            except RuntimeError as error:
+                # The accessibility tree sometimes comes back incomplete: play again rather than give up.
+                print(f"{error}; playing again")
+                continue
             frames = []
             while len(frames) < 24 and time.monotonic() - tapped < 20:
                 frames.append(work / f"stage-{attempt}-{len(frames):02d}.png")
                 sim.screenshot(frames[-1])
             # The run ends about 24 s after the tap; the result then counts up and reveals its stars.
             time.sleep(max(0, tapped + 31 - time.monotonic()))
-            stage = sharpest_stage_frame(frames, layout)
+            stage = sharpest_stage_frame(frames, boxes, layout["sharp"])
             if stage:
                 shot("02-result")
                 save("01-stage", stage)
@@ -183,6 +183,25 @@ def main():
         capture_screens()
     if args.only != "screens":
         capture_stage()
+
+
+def reset_settings(udid, container):
+    """Clears the app's settings through the simulator's own `defaults`, in both places the app reads
+    them from: its container, and the device-wide file that `simctl spawn defaults write <bundle id>`
+    writes. Deleting the container's file alone changes nothing when the app has just been used (the
+    preferences daemon still holds its copy) or when the device-wide file has a value. Stops the run
+    if a setting survives: the screenshots would show it instead of the defaults."""
+    preferences = container / f"Library/Preferences/{BUNDLE}.plist"
+    domains = (str(preferences)[:-len(".plist")], BUNDLE)
+    for domain in domains:
+        subprocess.run(["xcrun", "simctl", "spawn", udid, "defaults", "delete", domain], capture_output=True)
+    preferences.unlink(missing_ok=True)
+    subprocess.run(["xcrun", "simctl", "spawn", udid, "killall", "cfprefsd"], capture_output=True)
+    for domain in domains:
+        left = subprocess.run(["xcrun", "simctl", "spawn", udid, "defaults", "read", domain, "practiceSettings.v1"],
+                              capture_output=True)
+        if left.returncode == 0:
+            sys.exit(f"the practice settings in {domain} could not be cleared")
 
 
 def set_system_language(udid, lang, locale):
@@ -200,31 +219,62 @@ def set_system_language(udid, lang, locale):
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, capture_output=True)
 
 
-def sharpest_stage_frame(frames, b):
+def stage_boxes(sim):
+    """Where the HUD's score, judgment and combo and the highway are, as fractions of the screen, read
+    from their accessibility frames so the script follows the stage's layout on every device."""
+    elements = sim.elements()
+    if not elements:
+        raise RuntimeError("the accessibility tree is empty")
+    screen = elements[0]["frame"]
+
+    def frame(identifier):
+        for e in elements:
+            if e.get("AXUniqueId") == identifier:
+                f = e["frame"]
+                return (f["x"] / screen["width"], f["y"] / screen["height"],
+                        (f["x"] + f["width"]) / screen["width"], (f["y"] + f["height"]) / screen["height"])
+        raise RuntimeError(f"no element {identifier!r} on the stage")
+
+    score, title, combo = frame("hud-score"), frame("hud-judgment"), frame("hud-combo")
+    # The score grows to the right and the combo to the left as their digits come in: take the row up
+    # to the judgment in the middle.
+    return dict(score=(score[0], score[1], title[0], score[3]), title=title,
+                combo=(title[2], combo[1], combo[2], combo[3]), highway=frame("note-highway"))
+
+
+def sharpest_stage_frame(frames, boxes, sharp):
     """Mid-run the HUD digits roll and titles cross-fade, so most frames look smeared. A frame counts
-    when it shows the stage (dark highway with notes on it), no system overlay, the green "Perfect"
-    title and settled digits: a rolling digit turns solid pixels into mid-gray ones (score) or faded
-    ones (combo), so their ratio to the solid ones rises. Returns the sharpest, or None."""
+    when it shows the stage with notes on the highway, no system overlay, the green "Perfect" title and
+    settled digits: a rolling digit turns solid pixels into faded ones, so their ratio to the solid
+    ones rises. Returns the sharpest, or None."""
     scored = []
     for f in frames:
         im = Image.open(f).convert("RGB")
-        highway = im.crop(b["highway"])
-        gray = list(highway.convert("L").getdata())
-        if has_overlay(im) or sum(gray) / len(gray) > 90:
+        if has_overlay(im):
             continue
-        # After the last note the HUD is sharp too, but the highway is empty.
+
+        def crop(name):
+            x0, y0, x1, y1 = boxes[name]
+            return im.crop((round(x0 * im.width), round(y0 * im.height), round(x1 * im.width), round(y1 * im.height)))
+
+        # After the last note the HUD is sharp too, but the highway is empty: look for mint and apricot
+        # heads. The receivers' outlines and the beat chip are those colors as well and cover about 2% of
+        # the highway; with notes on it the share measured 7% and more.
+        highway = crop("highway")
         notes = sum(1 for r, g, bl in highway.getdata()
-                    if (r > 200 and 90 < g < 190 and bl < 100) or (bl > 200 and r < 100))
-        if notes < 2000:
+                    if (r < 150 and g > 200 and bl > 170) or (r > 230 and 130 < g < 195 and 70 < bl < 150))
+        if notes < 0.04 * highway.width * highway.height:
             continue
-        if sum(1 for r, g, bl in im.crop(b["title"]).getdata() if g > 160 and r < 120 and bl < 140) <= 500:
+        if sum(1 for r, g, bl in crop("title").getdata() if g > 160 and r < 120 and bl < 140) <= 300:
             continue
-        score = list(im.crop(b["score"]).convert("L").getdata())
-        score_blur = sum(1 for p in score if 70 < p < 200) / max(1, sum(1 for p in score if p <= 70))
-        combo = list(im.crop(b["combo"]).getdata())
-        faded = sum(1 for r, g, bl in combo if r > 200 and 120 < g < 215 and 110 < bl < 210)
-        combo_blur = faded / max(1, sum(1 for r, g, bl in combo if r > 200 and g < 120 and bl < 110))
-        if score_blur <= b["sharp"][0] and combo_blur <= b["sharp"][1]:
+        # White score digits on the dark stage: mid tones against solid ones.
+        score = list(crop("score").convert("L").getdata())
+        score_blur = sum(1 for p in score if 70 < p < 180) / max(1, sum(1 for p in score if p >= 180))
+        # The combo is orange to red in fever: dimmed warm pixels against saturated ones.
+        combo = list(crop("combo").getdata())
+        faded = sum(1 for r, g, bl in combo if 90 < r < 200 and bl < 100 and r > g)
+        combo_blur = faded / max(1, sum(1 for r, g, bl in combo if r >= 200 and bl < 120))
+        if score_blur <= sharp[0] and combo_blur <= sharp[1]:
             scored.append((score_blur + combo_blur, f))
     return min(scored)[1] if scored else None
 

@@ -1,8 +1,9 @@
 import SwiftUI
 import RudimoAudio
 
-/// The screen while a challenge runs: HUD on top, a tall highway in the middle and the pads right
-/// under its lanes, so the eye follows a note straight down to the pad that plays it.
+/// The screen while a challenge runs, laid out like the song stage: a dark stage with the HUD on top,
+/// the sticking, a tall highway and the pads right under its lanes at the bottom of the screen, so the
+/// eye follows a note straight down to the pad that plays it.
 struct ChallengeStageView: View {
     @Environment(PracticeController.self) private var controller
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -10,11 +11,11 @@ struct ChallengeStageView: View {
     var large = false
     @State private var height: CGFloat = 0
 
-    /// Pads take at most a quarter of the stage so the highway keeps room on short screens
+    /// Pads take at most a fifth of the stage so the highway keeps room on short screens
     /// (an unfolded phone is wide but not tall).
     private var padHeight: CGFloat {
-        let preferred: CGFloat = large ? 220 : 140
-        return height > 0 ? min(preferred, max(90, height * 0.25)) : preferred
+        let preferred: CGFloat = large ? 180 : 116
+        return height > 0 ? min(preferred, max(84, height * 0.2)) : preferred
     }
 
     /// Too little height for HUD, highway and pads stacked: a landscape phone, or a short iPad
@@ -23,17 +24,21 @@ struct ChallengeStageView: View {
 
     var body: some View {
         let hud = controller.hud
-        VStack(spacing: large ? 16 : 10) {
+        VStack(spacing: large ? 12 : 8) {
             GameHUDView(rudiment: rudiment, large: large, slim: short)
             if short {
                 // A landscape phone has no height for pads under the highway: put them beside it.
                 // The pads keep the lanes' left/right order.
                 HStack(spacing: 12) {
-                    highway
+                    VStack(spacing: 8) {
+                        StageSticking(rudiment: rudiment)
+                        highway
+                    }
                     ChallengeInputView(height: nil)
                         .frame(maxWidth: .infinity)
                 }
             } else {
+                StageSticking(rudiment: rudiment)
                 highway
                 ChallengeInputView(height: padHeight)
             }
@@ -44,10 +49,26 @@ struct ChallengeStageView: View {
             }
         }
         .padding(.horizontal, large ? 28 : 16)
-        .padding(.vertical, large ? 16 : 8)
+        .padding(.vertical, 8)
         .frame(maxWidth: 900, maxHeight: .infinity)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .background {
+            // The transport bar holds the Switch hands button and is hidden during a challenge: its
+            // keyboard shortcut lives on here. No button on the stage, where a slipped thumb would
+            // turn the pattern over mid-run.
+            Button(String(localized: "좌우 전환")) { controller.flipped.toggle() }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .background(HighwayPaint.backdrop.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        // The navigation bar joins the stage for as long as the challenge runs.
+        .toolbarBackground(HighwayPaint.backdrop, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         // A tap on the phone's own glass gets a tick back; a pad heard by the microphone doesn't need one.
         .sensoryFeedback(trigger: hud.judgmentSerial) { _, _ in
             guard hud.input == .touch, let grade = hud.lastJudgment?.grade else { return nil }
@@ -70,6 +91,23 @@ extension ChallengeStageView {
                     .padding(.top, large ? 90 : 56)
             }
             .modifier(ComboBreakEffect(combo: controller.hud.combo))
+    }
+}
+
+/// The pattern's sticking with the stroke being played lit, as above the song stage's highway. Its own
+/// view, so the playback position redraws this strip and not the whole stage.
+private struct StageSticking: View {
+    @Environment(PracticeController.self) private var controller
+    let rudiment: Rudiment
+
+    var body: some View {
+        let playback = controller.playback
+        let playing = playback.rudimentID == rudiment.id && playback.bar?.isCountIn == false
+        let current = playing ? rudiment.strokes.lastIndex { Double($0.tick) <= playback.tick } : nil
+        // The lead being heard, not the one just asked for with Command-F: the notes on the highway
+        // and the scoring only switch with a later cycle.
+        StickingStrip(strokes: rudiment.strokes.map { $0.flipped(controller.soundingFlipped) }, current: current ?? 0,
+                      lit: current != nil)
     }
 }
 
@@ -134,7 +172,7 @@ private struct ComboBreakEffect: ViewModifier {
         content
             .modifier(Shake(phase: shakes))
             .overlay {
-                RoundedRectangle(cornerRadius: 16)
+                Rectangle()
                     .strokeBorder(Color.red, lineWidth: 4)
                     .opacity(flash)
                     .allowsHitTesting(false)
@@ -165,8 +203,8 @@ private struct ComboBreakEffect: ViewModifier {
     }
 }
 
-/// "3 · 2 · 1" over the highway during the count-in, then "GO!" as the first note arrives.
-private struct CountdownOverlay: View {
+/// "3 · 2 · 1" over a highway during the count-in, then "GO!" as the first note arrives.
+struct CountdownOverlay: View {
     @Environment(PracticeController.self) private var controller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var large: Bool
@@ -179,17 +217,17 @@ private struct CountdownOverlay: View {
             if countingIn, let bar = playback.bar {
                 let remaining = bar.ticks / Timing.ticksPerBeat - Int(playback.tick) / Timing.ticksPerBeat
                 Text("\(remaining)")
-                    .font(.system(size: large ? 150 : 110, weight: .black, design: .rounded))
-                    .foregroundStyle(.tint)
-                    .shadow(color: .black.opacity(0.15), radius: 8)
+                    .font(.system(size: large ? 150 : 110, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 0, x: 4, y: 4)
                     .contentTransition(.numericText(countsDown: true))
                     .id(remaining)
                     .transition(reduceMotion ? .opacity : .scale(scale: 1.6).combined(with: .opacity))
             } else if showGo {
                 Text(verbatim: "GO!")
-                    .font(.system(size: large ? 120 : 88, weight: .black, design: .rounded))
-                    .foregroundStyle(Color.orange.gradient)
-                    .shadow(color: .orange.opacity(0.4), radius: 12)
+                    .font(.system(size: large ? 120 : 88, weight: .black, design: .monospaced))
+                    .foregroundStyle(HandPalette.apricot)
+                    .shadow(color: .black, radius: 0, x: 4, y: 4)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
             }
         }

@@ -12,10 +12,11 @@ struct TapPads: View {
 
     var body: some View {
         ZStack {
-            HStack(spacing: 12) {
-                PadFace(hand: .left, hits: controller.padHits[.left] ?? 0)
-                PadFace(hand: .right, hits: controller.padHits[.right] ?? 0)
+            HStack(spacing: 0) {
+                FlashingPad(hand: .left, hits: controller.padHits[.left] ?? 0)
+                FlashingPad(hand: .right, hits: controller.padHits[.right] ?? 0)
             }
+            Rectangle().fill(.black.opacity(0.5)).frame(width: 2)
             TouchCaptureView { hand, timestamp in
                 controller.padTap(hand, timestamp: timestamp)
             }
@@ -28,28 +29,43 @@ struct TapPads: View {
     }
 }
 
-private struct PadFace: View {
+/// A pad that lights up for a moment each time its hit count goes up.
+private struct FlashingPad: View {
     let hand: Hand
     let hits: Int
-    @State private var flash = false
+    @State private var struck = false
+    @State private var release: Task<Void, Never>?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 24)
-            .fill(hand.color.opacity(flash ? 0.55 : 0.18))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24)
-                    .strokeBorder(hand.color.opacity(0.6), lineWidth: 2)
-            }
-            .overlay {
-                Text(hand.rawValue)
-                    .font(.system(size: 56, weight: .heavy, design: .rounded))
-                    .foregroundStyle(hand.color)
-            }
-            .scaleEffect(flash ? 0.97 : 1)
+        PadFace(hand: hand, struck: struck)
             .onChange(of: hits) {
-                flash = true
-                withAnimation(.easeOut(duration: 0.18)) { flash = false }
+                // Lit for as long as on the song stage. Setting it back within the same update, even
+                // inside withAnimation, is coalesced away and never shows.
+                struck = true
+                release?.cancel()
+                release = Task {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    if !Task.isCancelled { struck = false }
+                }
             }
+    }
+}
+
+/// One half of the drum pads, the same on the song stage and in a challenge: its lane's color under the
+/// hand's letter, filled while struck. It carries its own dark base so it also reads on a light sheet.
+struct PadFace: View {
+    let hand: Hand
+    let struck: Bool
+
+    var body: some View {
+        let color = HighwayPaint.tint(hand)
+        Text(verbatim: hand.rawValue)
+            .font(.system(size: 34, weight: .black, design: .monospaced))
+            .foregroundStyle(struck ? .black : color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(struck ? color : color.opacity(0.14))
+            .background(HighwayPaint.backdrop)
+            .overlay(alignment: .bottom) { Rectangle().fill(color).frame(height: 4) }
     }
 }
 
@@ -98,8 +114,10 @@ struct KeyboardPads: UIViewRepresentable {
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             var unhandled = Set<UIPress>()
             for press in presses {
+                // With ⌘, ⌃ or ⌥ held the key is a shortcut (⌘F switches hands), not a pad hit.
+                let isShortcut = press.key.map { !$0.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) } ?? false
                 // Key positions, not characters: with a Korean (or any non-Latin) input source F types "ㄹ".
-                switch press.key?.keyCode {
+                switch isShortcut ? nil : press.key?.keyCode {
                 case .keyboardF, .keyboardD: onTap?(.left, press.timestamp)
                 case .keyboardJ, .keyboardK: onTap?(.right, press.timestamp)
                 default: unhandled.insert(press)
@@ -296,26 +314,47 @@ struct GameHUDView: View {
     var body: some View {
         let hud = controller.hud
         let total = rudiment.strokes.count * controller.challengeCycles(for: rudiment)
-        VStack(spacing: 8) {
-            HStack(alignment: .center) {
+        VStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 12) {
+                // The transport bar is hidden during a challenge, so the way out is up here, out of
+                // reach of thumbs playing the pads.
+                Button {
+                    controller.stop()
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: large ? 18 : 15, weight: .bold))
+                        .frame(width: large ? 44 : 38, height: large ? 44 : 38)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .tint(.white)
+                .accessibilityLabel(String(localized: "정지"))
+                .keyboardShortcut(.space, modifiers: [])
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(hud.score)")
-                        .font(.system(size: slim ? 22 : (large ? 40 : 30), weight: .heavy, design: .rounded).monospacedDigit())
+                        .font(.system(size: slim ? 22 : (large ? 38 : 28), weight: .heavy, design: .monospaced))
                         .contentTransition(.numericText(value: Double(hud.score)))
+                        // The screenshot script finds the HUD's parts by these identifiers.
+                        .accessibilityIdentifier("hud-score")
                     if !slim {
                         Text(String(localized: "점수")).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 JudgmentFlash(judgment: hud.lastJudgment, serial: hud.judgmentSerial, large: large)
-                Spacer()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("hud-judgment")
+                Spacer(minLength: 4)
                 ComboCounter(combo: hud.combo, multiplier: hud.multiplier, fever: hud.isFever, large: large, slim: slim)
+                    .accessibilityIdentifier("hud-combo")
             }
             ProgressView(value: Double(min(hud.judged, total)), total: Double(max(total, 1)))
-                .tint(hud.isFever ? .orange : .accentColor)
+                .tint(hud.isFever ? HandPalette.apricot : HandPalette.mint)
             if !slim {
                 HStack {
                     Text(String(localized: "정확도 \(percentText(hud.accuracy))"))
+                    // The transport bar, which shows the tempo, is hidden during a challenge.
+                    Text(String(localized: "\(Int(controller.playback.bpm)) BPM"))
                     if hud.input == .microphone {
                         Label(String(localized: "마이크 · 손 구분 없음"), systemImage: "mic.fill")
                     }
@@ -325,19 +364,6 @@ struct GameHUDView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
-        }
-        .padding(.horizontal, large ? 20 : 14)
-        .padding(.vertical, slim ? 6 : (large ? 20 : 14))
-        .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(.background.secondary)
-                .overlay {
-                    if hud.isFever {
-                        RoundedRectangle(cornerRadius: 20)
-                            .fill(LinearGradient(colors: [.orange.opacity(0.18), .red.opacity(0.10)],
-                                                 startPoint: .leading, endPoint: .trailing))
-                    }
-                }
         }
         .animation(.snappy, value: hud.score)
         .animation(.easeInOut(duration: 0.3), value: hud.isFever)
@@ -359,7 +385,7 @@ private struct ComboCounter: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if multiplier > 1 {
                     Text(verbatim: "x\(multiplier)")
-                        .font(.system(size: large ? 18 : 14, weight: .black, design: .rounded))
+                        .font(.system(size: large ? 18 : 14, weight: .black, design: .monospaced))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(fever ? Color.orange : Color.accentColor, in: Capsule())
@@ -367,7 +393,7 @@ private struct ComboCounter: View {
                         .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                 }
                 Text("\(combo)")
-                    .font(.system(size: slim ? 22 : (large ? 40 : 30), weight: .heavy, design: .rounded).monospacedDigit())
+                    .font(.system(size: slim ? 22 : (large ? 38 : 28), weight: .heavy, design: .monospaced))
                     .foregroundStyle(fever ? AnyShapeStyle(LinearGradient(colors: [.orange, .red], startPoint: .top,
                                                                            endPoint: .bottom))
                                      : AnyShapeStyle(combo >= 10 ? Color.orange : Color.primary))
@@ -409,7 +435,7 @@ private struct JudgmentFlash: View {
         VStack(spacing: 0) {
             if let judgment {
                 Text(judgment.grade.title)
-                    .font(.system(size: large ? 30 : 22, weight: .black, design: .rounded))
+                    .font(.system(size: large ? 30 : 22, weight: .black, design: .monospaced))
                     .foregroundStyle(judgment.grade.color)
                 if let offset = judgment.offsetMs, judgment.grade != .perfect {
                     Text(offset < 0 ? String(localized: "빠름 \(Int(-offset))ms") : String(localized: "느림 \(Int(offset))ms"))
