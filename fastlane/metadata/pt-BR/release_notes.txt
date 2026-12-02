@@ -1,1 +1,9 @@
-Primeira versão: 40 rudimentos PAS, desafios de jogo de ritmo, avaliação por microfone, rotinas, medalhas e desafio do dia.
+Novidades
+• Palco musical: toque 8 músicas feitas com rudimentos acompanhando as notas que caem. Funciona offline, e o tutorial First Count ajuda a começar.
+• Tela de prática reorganizada: a partitura agora é a visualização padrão e as opções do dia a dia ficam a um toque.
+• Cada rudimento incluído agora tem um guia curto: o que é, como tocar e dicas de estudo.
+• A rodovia de notas e o palco dos desafios ganharam o mesmo visual do Palco musical, com menta para a mão esquerda e laranja para a direita em todo o app.
+
+Correções
+• Ao mudar o andamento ou trocar as mãos várias vezes seguidas durante a reprodução, o valor às vezes voltava a um anterior.
+• Nos desafios e nas músicas, notas que ainda podiam ser tocadas saíam da tela cedo demais.

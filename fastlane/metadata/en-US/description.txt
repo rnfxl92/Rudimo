@@ -1,7 +1,8 @@
 Rudimo is a practice app for drummers. Work through the 40 PAS International Drum Rudiments plus warm-ups and accent studies with a sample-accurate metronome and drum guide.
 
 Practice
-• Three views: sticking, standard notation and a falling-notes highway
+• Three views: standard notation, sticking and a falling-notes highway
+• A short guide for every built-in rudiment: what it is, how to play it and practice tips
 • 20–240 BPM, tap tempo, last and best tempo remembered per rudiment
 • Switch hands, auto switch, hear one hand only
 • Speed builder, random rudiments, gap click
@@ -14,6 +15,11 @@ Challenges
 • Perfect/Good/OK judging with FAST/SLOW, combo multipliers up to ×4 and Fever
 • S–D ranks, up to 3 stars and a speed ladder
 • Timing analysis: early/late spread, per-hand offset and your weakest note
+
+Song stage
+• 8 songs built from rudiments, two takes each, from beginner to advanced
+• Hit the falling notes on the screen pads and keep a best score for every take
+• Start with the First Count tutorial; every song plays offline
 
 Motivation
 • Levels and XP, 17 badges and a daily challenge
