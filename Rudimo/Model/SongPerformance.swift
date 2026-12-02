@@ -52,9 +52,12 @@ final class SongPerformance {
 
     @ObservationIgnored private var audio: SongAudioPlayer?
     @ObservationIgnored private var inputOffset: TimeInterval = 0
-    /// How long after a note crosses the line a hit still counts for it: the scorer's late window,
-    /// moved by the input offset (a hit is judged that much earlier than it lands).
-    var lateHitSeconds: TimeInterval { max(0, score.windows.ok + inputOffset) }
+    /// How long after a note crosses the line on screen a hit still counts for it.
+    var lateHitSeconds: TimeInterval { score.windows.ok }
+    /// The song position the stage shows: later than the song by the input offset. A hit is judged
+    /// that much earlier than it lands, so a note is on the judgment line exactly when a hit on it is
+    /// on time (and, with earphones that play late, when it is heard).
+    var displayElapsed: TimeInterval { elapsed - inputOffset }
     @ObservationIgnored private var audioStops: AnyCancellable?
     private let onFinish: (SongTake, Int, Double) -> Void
 
@@ -132,7 +135,8 @@ final class SongPerformance {
         if let first = recentStrikes.first, elapsed - first.time >= Strike.lifetime {
             recentStrikes.removeAll { elapsed - $0.time >= Strike.lifetime }
         }
-        let ms = elapsed * 1000
+        // What is drawn and what counts as the next note go by the position the stage shows.
+        let ms = displayElapsed * 1000
         // A note is drawn until it has fallen out of the highway, and while it can still be hit.
         while firstVisible < chart.notes.count
                 && Double(chart.notes[firstVisible].millisecond) < ms - max(240, lateHitSeconds * 1000) {
@@ -141,7 +145,7 @@ final class SongPerformance {
         while nextNote < chart.notes.count && Double(chart.notes[nextNote].millisecond) < ms {
             nextNote += 1
         }
-        let compensated = (elapsed - max(inputOffset, 0)) * 1000
+        let compensated = displayElapsed * 1000
         if let first = score.pending.first, Double(first.time) < compensated - score.windows.ok * 1000 {
             if let missed = score.expire(before: compensated).last {
                 lastGrade = missed.grade

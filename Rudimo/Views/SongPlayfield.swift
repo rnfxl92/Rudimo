@@ -15,7 +15,7 @@ struct SongPlayfield: View {
             let size = geometry.size
             let gap: CGFloat = size.height < 400 ? 6 : 10
             let artHeight = min(104, size.height * 0.15, size.width * 0.16)
-            let beat = chart.beat(at: game.elapsed)
+            let beat = chart.beat(at: game.displayElapsed)
             let sidebar = size.width > size.height && (size.height < 340 || textSize.isAccessibilitySize)
             let layout = sidebar ? AnyLayout(HStackLayout(alignment: .top, spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
             let artSize = CGSize(width: min(size.width * 0.28, artHeight * 2), height: artHeight)
@@ -29,7 +29,8 @@ struct SongPlayfield: View {
                     info
                 }
                 VStack(spacing: gap) {
-                    SongNoteHighway(chart: chart, elapsed: game.elapsed, beat: beat, firstVisible: game.firstVisible,
+                    SongNoteHighway(chart: chart, elapsed: game.displayElapsed, now: game.elapsed, beat: beat,
+                                    firstVisible: game.firstVisible,
                                     playedNotes: game.playedNotes, strikes: game.recentStrikes,
                                     lateSeconds: game.lateHitSeconds)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,7 +49,7 @@ struct SongPlayfield: View {
         let layout = sidebar ? AnyLayout(VStackLayout(alignment: .leading, spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
         let instructions = VStack(alignment: .leading, spacing: 4) {
             if game.take == .firstCount {
-                FirstCountCoachView(cue: FirstCountTutorial.cue(at: game.elapsed, nextNote: game.nextNote, in: chart))
+                FirstCountCoachView(cue: FirstCountTutorial.cue(at: game.displayElapsed, nextNote: game.nextNote, in: chart))
             }
             patternLabel
             sticking

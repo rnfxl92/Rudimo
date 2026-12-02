@@ -1,10 +1,13 @@
 import SwiftUI
 import RudimoAudio
 
-/// A note and its beat cross the lower judgment line at the same audible song time.
+/// A note and its beat cross the lower judgment line at the same song time.
 struct SongNoteHighway: View {
     let chart: SongChart
+    /// The song position shown (see `SongPerformance.displayElapsed`).
     let elapsed: TimeInterval
+    /// The song's own position, which strikes are timed by.
+    let now: TimeInterval
     let beat: Double
     let firstVisible: Int
     let playedNotes: Set<Int>
@@ -29,12 +32,12 @@ struct SongNoteHighway: View {
             HighwayPaint.judgmentLine(in: context, field: field,
                                       current: current.map { (number: $0.number, isDownbeat: $0.isDownbeat) })
             HighwayPaint.receivers(in: context, field: field) { hand in
-                strikes.contains { $0.hand == hand && elapsed - $0.time < 0.12 }
+                strikes.contains { $0.hand == hand && now - $0.time < 0.12 }
             }
             drawNotes(in: context, field: field)
             for strike in strikes {
                 if let judgment = strike.judgment {
-                    let progress = min(1, max(0, elapsed - strike.time) / SongPerformance.Strike.lifetime)
+                    let progress = min(1, max(0, now - strike.time) / SongPerformance.Strike.lifetime)
                     HighwayPaint.hit(in: context, field: field, hand: judgment.note.hand,
                                      y: field.impactY(strike.secondsToNote, lateWindow: lateSeconds), progress: progress,
                                      grade: judgment.grade, reduceMotion: reduceMotion)

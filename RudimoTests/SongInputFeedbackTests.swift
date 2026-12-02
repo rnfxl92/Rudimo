@@ -138,48 +138,90 @@ final class SongInputFeedbackTests: XCTestCase {
         }
     }
 
-    @MainActor func testANoteIsKeptForTheHighwayWhileItCanStillBeHit() throws {
+    @MainActor func testTheSongIsShownLaterByTheInputOffset() throws {
         let game = SongPerformance()
         defer { game.leave() }
-        // A hit is judged 180 ms earlier than it lands: a note can be hit until 310 ms after its time.
+        // Hits land 180 ms later than they are judged (Bluetooth earphones, say). Shown that much later,
+        // a note is on the line when a hit on it is on time, and it can be hit for the scorer's 130 ms
+        // after that whatever the offset.
         game.start(.firstCount, offsetMs: 180)
-        XCTAssertEqual(game.lateHitSeconds, 0.31, accuracy: 1e-9)
+        XCTAssertEqual(game.lateHitSeconds, 0.13, accuracy: 1e-9)
         let chart = try XCTUnwrap(game.chart)
         let now = CACurrentMediaTime()
         game.update(at: now)
+        XCTAssertEqual(game.displayElapsed, game.elapsed - 0.18, accuracy: 1e-9)
         let zero = now - game.elapsed
         let first = Double(chart.notes[0].millisecond) / 1000
-        // Well inside the window, and well after it: the song's clock is read anew on every update.
-        game.update(at: zero + first + 0.25)
-        XCTAssertEqual(game.score.pending.first?.strokeIndex, 0)
-        XCTAssertEqual(game.firstVisible, 0, "a note the scorer still waits for is still drawn")
-        game.update(at: zero + first + 0.40)
-        XCTAssertEqual(game.score.pending.first?.strokeIndex, 1)
+        // 200 ms after the note was shown on the line it is still listed for drawing; 300 ms after, not.
+        game.update(at: zero + first + 0.18 + 0.20)
+        XCTAssertEqual(game.firstVisible, 0)
+        XCTAssertEqual(game.nextNote, 1, "the first note is past the line on screen")
+        game.update(at: zero + first + 0.18 + 0.30)
         XCTAssertEqual(game.firstVisible, 1)
-        // Hits judged later than they land close the window sooner; it never opens before the note.
-        game.start(.firstCount, offsetMs: -60)
-        XCTAssertEqual(game.lateHitSeconds, 0.07, accuracy: 1e-9)
-        game.start(.firstCount, offsetMs: -180)
-        XCTAssertEqual(game.lateHitSeconds, 0)
+        // Before it reaches the line on screen it is the next note, although the song is past it.
+        game.start(.firstCount, offsetMs: 180)
+        let again = CACurrentMediaTime()
+        game.update(at: again)
+        let restart = again - game.elapsed
+        game.update(at: restart + first + 0.10)
+        XCTAssertEqual(game.nextNote, 0)
+        // Hits that land earlier than they are judged: the stage runs ahead of the song, and a note
+        // nobody played is a miss 130 ms after it crossed the line on screen, as with any offset.
+        game.start(.firstCount, offsetMs: -200)
+        let early = CACurrentMediaTime()
+        game.update(at: early)
+        XCTAssertEqual(game.displayElapsed, game.elapsed + 0.2, accuracy: 1e-9)
+        XCTAssertEqual(game.lateHitSeconds, 0.13, accuracy: 1e-9)
+        let origin = early - game.elapsed
+        game.update(at: origin + first - 0.2 + 0.08)
+        XCTAssertEqual(game.score.pending.first?.strokeIndex, 0)
+        game.update(at: origin + first - 0.2 + 0.20)
+        XCTAssertEqual(game.score.pending.first?.strokeIndex, 1, "missed 130 ms after the line on screen")
     }
 
-    @MainActor func testTheHighwayLearnsHowLongAChallengeNoteCanStillBeHit() {
+    @MainActor func testAChallengeIsShownLaterByTheInputOffset() async throws {
         let controller = PracticeController(library: UserLibrary(fileURL: nil))
         let settings = controller.settings
         defer { controller.stop(); controller.settings = settings }
         controller.settings.challengeInput = .touch
-        controller.settings.inputOffsetMs = 40
+        controller.settings.inputOffsetMs = 0
         controller.settings.micOffsetMs = 90
-        // In practice a note is gone as it reaches the line.
+        controller.settings.countInBeats = 4
+        // Practice is shown with the sound, and a note is gone as it reaches the line.
+        XCTAssertEqual(controller.displayDelaySeconds, 0)
         XCTAssertEqual(controller.lateHitSeconds, 0)
-        controller.startChallenge()
+        controller.startChallenge(bpm: 120)
         XCTAssertEqual(controller.gameMode, .challenge)
-        // The scorer's 130 ms, and a pad hit is judged 40 ms earlier than it lands.
-        XCTAssertEqual(controller.lateHitSeconds, 0.17, accuracy: 1e-9)
-        controller.settings.inputOffsetMs = -200
-        XCTAssertEqual(controller.lateHitSeconds, 0)
+        XCTAssertEqual(controller.lateHitSeconds, 0.13, accuracy: 1e-9)
+        // Half a second into the count-in (four beats, 96 ticks, counted down to 0).
+        let deadline = Date().addingTimeInterval(5)
+        while (controller.livePlayhead()?.tick ?? -1000) < -72, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let before = try XCTUnwrap(controller.livePlayhead()?.tick)
+        XCTAssertLessThan(before, -24)
+        // Pad hits now land 250 ms later than they are judged: the stage is that far behind the sound,
+        // 12 ticks at 120 BPM, and the window after the line is still the scorer's 130 ms.
+        controller.settings.inputOffsetMs = 250
+        let after = try XCTUnwrap(controller.livePlayhead()?.tick)
+        XCTAssertEqual(after, before - 12, accuracy: 3)
+        XCTAssertEqual(controller.displayDelaySeconds, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(controller.lateHitSeconds, 0.13, accuracy: 1e-9)
+        // What the rest of the stage reads (the count-in, the sticking strip) follows the same clock.
+        // In the middle of the second beat on screen, the sound is already in the third.
+        while (controller.livePlayhead()?.tick ?? -1000) < -58, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        XCTAssertLessThan(try XCTUnwrap(controller.livePlayhead()?.tick), -52)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(controller.playback.bar?.isCountIn, true)
+        XCTAssertEqual(controller.playback.tick, 24, "the count-in on screen is in its second beat")
         controller.stop()
+        XCTAssertEqual(controller.displayDelaySeconds, 0)
         XCTAssertEqual(controller.lateHitSeconds, 0)
+        // The microphone has its own offset.
+        controller.settings.challengeInput = .microphone
+        XCTAssertEqual(controller.displayDelaySeconds, 0)   // only while a challenge runs
     }
 
     func testANoteCloserToItsTimeIsDrawnOverALaterOne() throws {
