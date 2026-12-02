@@ -74,9 +74,11 @@ xcodebuild -project Rudimo.xcodeproj -scheme Rudimo -derivedDataPath DerivedData
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' build
 python3 Scripts/screenshots/capture.py --udid <iPhone 17 Pro Max UDID> --device iphone --lang ko
 python3 Scripts/screenshots/capture.py --udid <iPad Pro 13-inch UDID> --device ipad --lang ko
+python3 Scripts/screenshots/capture.py --udid <iPhone Duo UDID> --device duo --lang ko
 ```
 
 - 기기: iPhone은 6.9"(1320×2868, iPhone 17 Pro Max), iPad는 13"(2064×2752)여야 App Store 규격과 맞아요.
+- iPhone Duo는 접힌 채로 찍어요. 앱이 커버 디스플레이에 떠 있으니 그 화면(1398×2034)을 `iPhoneDuo-`로 시작하는 이름으로 저장해요. 안쪽 디스플레이는 접혀 있는 동안 검게 나와요.
 - 필요한 것: [idb](https://fbidb.io), Pillow(`pip install pillow`).
 - `--lang`에는 `ko en ja zh-Hans zh-Hant es fr de pt-BR ru`를 쓸 수 있어요. 버튼은 String Catalog의 번역으로 찾아요.
 - Debug 빌드에만 있는 실행 인자를 써요. `-autoplayChallenges`는 챌린지를 자동으로 연주하고, `-screenshotRudiment <id>`는 그 루디먼트를 연 채로 시작해요.

@@ -13,8 +13,10 @@ from PIL import Image
 
 
 class Simulator:
-    def __init__(self, udid):
+    def __init__(self, udid, display=None):
         self.udid = udid
+        # simctl captures one display of a device with two (the iPhone Duo) and refuses to guess which.
+        self.display = display
 
     def elements(self, attempts=5):
         # Right after a reboot (every language change) idb can fail for a few seconds.
@@ -59,15 +61,26 @@ class Simulator:
 
     def scroll_above(self, label, max_y, x, attempts=5):
         """Swipes up at `x` until the element labeled `label` is centered above `max_y` (points), out
-        from under a bar pinned to the bottom."""
-        for attempt in range(attempts + 1):
+        from under a bar pinned to the bottom, and waits until it stays put. A scroll view that is still
+        gliding or bouncing back from its end takes a tap as "stop" and doesn't pass it on: on the
+        Duo's short cover display a swipe often ends past the end of the practice screen in the
+        longer languages, and the tap on the history button got lost that way."""
+        previous, swipes = None, 0
+        for _ in range(attempts + 10):
             hits = [self.center(e) for e in self.elements() if (e.get("AXLabel") or "") == label]
-            if hits and hits[0][1] <= max_y:
-                return
-            if attempt < attempts:
+            here = hits[0] if hits else None
+            if here and 0 < here[1] <= max_y:
+                if here == previous:
+                    return
+                time.sleep(0.3)
+            elif swipes < attempts:
                 # Start where the element has to end up, so the swipe stays on the scroll view on
                 # every screen size.
                 self.swipe(x, max_y, x, max_y - 400)
+                swipes += 1
+            else:
+                break
+            previous = here
         raise RuntimeError(f"could not bring {label!r} above y={max_y}")
 
     def swipe(self, x1, y1, x2, y2):
@@ -80,7 +93,8 @@ class Simulator:
         self.tap_point(220, 12, settle=1.2)
 
     def screenshot(self, path):
-        subprocess.run(["xcrun", "simctl", "io", self.udid, "screenshot", str(path)], check=True,
+        display = [f"--display={self.display}"] if self.display is not None else []
+        subprocess.run(["xcrun", "simctl", "io", self.udid, "screenshot", *display, str(path)], check=True,
                        capture_output=True)
 
     def wait_until_responsive(self, timeout=180):
@@ -111,10 +125,11 @@ class Simulator:
 
 
 def has_overlay(image):
-    """True when the simulator drew the Dynamic Island pill or the home indicator into a screenshot.
-    Device screenshots show neither, and the simulator draws them only now and then. Both are dark
-    shapes on the light status bar or bottom edge (screenshots are taken in light mode); on the dark
-    challenge stage the pill is black on very dark blue and the home indicator a light bar."""
+    """True when the simulator drew the Dynamic Island pill (the iPhone Duo's front camera on its
+    cover display) or the home indicator into a screenshot. Device screenshots show none of them, and
+    the simulator draws them only now and then. They are dark shapes on the light status bar or bottom
+    edge (screenshots are taken in light mode); on the dark challenge stage the pill and the camera
+    are black on very dark blue and the home indicator a light bar."""
     gray = image.convert("L")
     w, h = gray.size
 
@@ -140,6 +155,15 @@ def has_overlay(image):
                 longest = max(longest, stretch)
             if longest >= 300 and gray.getpixel((w // 2, 20)) >= 8:
                 return True
+    if (w, h) == (1398, 2034):
+        # The Duo's camera is a black disk 37 pt across in the top right corner, above the status bar
+        # (it measured x 1199 to 1309, y 88 to 198): take a square inside it. Beside it the app shows at
+        # least the stage's dark blue (about 14); a screen that is black all over has no disk to tell.
+        disk = gray.crop((1214, 103, 1294, 183))
+        beside = gray.crop((1150, 103, 1190, 183))
+        if sum(1 for p in disk.getdata() if p < 5) > 0.9 * disk.width * disk.height \
+                and sum(1 for p in beside.getdata() if p >= 8) > 0.6 * beside.width * beside.height:
+            return True
     for y in range(h - 50, h - 15):
         bar = sum(1 for x in range(w // 2 - 200, w // 2 + 200) if gray.getpixel((x, y)) < 160)
         if bar > 350 and bright(range(w // 2 - 330, w // 2 - 250), y) > 0.6 \

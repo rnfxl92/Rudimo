@@ -675,10 +675,11 @@ struct ChallengeCard: View {
 
     private var songStagesLink: some View {
         Button(action: openSongStage) {
-            Label(String(localized: "곡 스테이지"), systemImage: "music.note.list")
-                .font(.subheadline)
+            Label(String(localized: "곡 스테이지"), systemImage: "gamecontroller.fill")
+                .font(.subheadline.weight(.semibold))
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
         .accessibilityIdentifier("practice-song-stages")
     }
 

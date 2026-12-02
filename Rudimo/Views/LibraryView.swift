@@ -114,10 +114,10 @@ struct LibraryView: View {
             .contentShape(Rectangle())
             .onTapGesture { sheet = .stats }
 
-            Button(action: openSongStage) {
-                Label(String(localized: "곡 스테이지"), systemImage: "gamecontroller.fill")
-            }
-            .accessibilityIdentifier("song-stages")
+            Button(action: openSongStage) { SongStageBanner() }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                .accessibilityIdentifier("song-stages")
 
             Button {
                 sheet = .progress
@@ -334,4 +334,62 @@ func formatClock(_ seconds: Double) -> String {
     let total = Int(seconds)
     if total < 3600 { return String(format: "%02d:%02d", total / 60, total % 60) }
     return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+}
+
+/// The way into the song stage, drawn like the stage (its band, its dark panel, its colors) so that
+/// it reads as the game it opens rather than as one more row of the list.
+struct SongStageBanner: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                row(art: false)
+            } else {
+                // A narrow sidebar leaves the words too little room next to the band: it goes first.
+                ViewThatFits(in: .horizontal) {
+                    row(art: true)
+                    row(art: false)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HighwayPaint.backdrop, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(art: Bool) -> some View {
+        HStack(spacing: 12) {
+            if art {
+                PixelBandView(beat: 0, lastHand: nil, hitAge: .infinity, take: 1)
+                    .frame(width: 96, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(String(localized: "곡 스테이지"))
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text(String(localized: "루디먼트로 만든 \(StageSong.all.count)곡을 리듬 게임으로"))
+                    .font(.caption)
+                    .foregroundStyle(HandPalette.mint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // `ViewThatFits` goes by ideal widths, and a line of text would ideally not wrap at all:
+            // with the band the words ask for this much and take what is left, wrapping in it. With
+            // less than that left, the row without the band is used.
+            // 92 points: with the band, the play circle and the spacing that is 246, which the iPad's
+            // sidebar (about 260 inside the card) still has.
+            .frame(minWidth: art ? 92 : nil, idealWidth: art ? 92 : nil, maxWidth: .infinity, alignment: .leading)
+            // A sign, not text: it keeps its size inside the circle at every text size.
+            Image(systemName: "play.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(HighwayPaint.backdrop)
+                .frame(width: 34, height: 34)
+                .background(HandPalette.apricot, in: Circle())
+                .accessibilityHidden(true)
+        }
+    }
 }

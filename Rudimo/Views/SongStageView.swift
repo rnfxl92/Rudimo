@@ -77,7 +77,6 @@ struct SongStageView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if game.phase == .selection {
                     Text(String(localized: "곡 스테이지")).font(.headline)
-                    Text(verbatim: "rnfxl92 / Suno").font(.caption.monospaced()).foregroundStyle(SongPlayfield.mint)
                 } else {
                     Text(verbatim: game.take.title).font(.headline)
                     HStack(spacing: 8) {
