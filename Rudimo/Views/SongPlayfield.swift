@@ -30,7 +30,8 @@ struct SongPlayfield: View {
                 }
                 VStack(spacing: gap) {
                     SongNoteHighway(chart: chart, elapsed: game.elapsed, beat: beat, firstVisible: game.firstVisible,
-                                    playedNotes: game.playedNotes, strikes: game.recentStrikes)
+                                    playedNotes: game.playedNotes, strikes: game.recentStrikes,
+                                    lateSeconds: game.lateHitSeconds)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("song-note-highway")
                     pads.frame(height: max(48, min(104, size.height * 0.14)))

@@ -27,6 +27,7 @@ public final class PracticeEngine: @unchecked Sendable {
     private var metronomeSound: MetronomeSound
     private var observers: [NSObjectProtocol] = []
     private var runCounter = 0
+    private var requests: RequestedSettings
     /// Counts effects played while stopped; only the latest one pauses the engine when it ends.
     private var effectRun = 0
     /// True between `start()` and `stop()`: the sequencer is meant to be audible.
@@ -96,9 +97,10 @@ public final class PracticeEngine: @unchecked Sendable {
         let rate = session.sampleRate > 0 ? session.sampleRate : 48_000
         sampleRate = rate
         self.metronomeSound = metronomeSound
-        let bridge = RealtimeBridge(core: SequencerCore(
-            sampleRate: rate,
-            samples: SoundBank.makeSamples(sampleRate: rate, metronome: metronomeSound)))
+        let core = SequencerCore(sampleRate: rate,
+                                 samples: SoundBank.makeSamples(sampleRate: rate, metronome: metronomeSound))
+        requests = RequestedSettings(bpm: core.bpm, flipped: core.flipped)
+        let bridge = RealtimeBridge(core: core)
         self.bridge = bridge
 
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
@@ -296,12 +298,22 @@ public final class PracticeEngine: @unchecked Sendable {
         bridge.send(.setConfig(config))
     }
 
-    public func setBPM(_ bpm: Double) {
-        bridge.send(.setBPM(bpm))
+    // Tempo and lead requests are numbered in the order they are made, and the same order must reach
+    // the audio thread: these three stay on the main actor.
+
+    @MainActor public func setBPM(_ bpm: Double) {
+        bridge.send(.setBPM(bpm, revision: requests.ask(bpm: bpm)))
     }
 
-    public func setFlipped(_ flipped: Bool) {
-        bridge.send(.setFlipped(flipped))
+    @MainActor public func setFlipped(_ flipped: Bool) {
+        bridge.send(.setFlipped(flipped, revision: requests.ask(flipped: flipped)))
+    }
+
+    /// The tempo and the lead the sequencer has changed by itself (a tempo ramp, a routine step,
+    /// auto-flip) as of the bar heard in `snapshot`; nil for a setting that is still as it was asked
+    /// for. Each change is reported once.
+    @MainActor public func sequencerChanges(in snapshot: PlaybackSnapshot) -> (bpm: Double?, flipped: Bool?) {
+        requests.changes(heardIn: snapshot)
     }
 
     public func setMetronomeSound(_ sound: MetronomeSound) {

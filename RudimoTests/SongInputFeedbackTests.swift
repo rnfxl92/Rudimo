@@ -138,6 +138,116 @@ final class SongInputFeedbackTests: XCTestCase {
         }
     }
 
+    @MainActor func testANoteIsKeptForTheHighwayWhileItCanStillBeHit() throws {
+        let game = SongPerformance()
+        defer { game.leave() }
+        // A hit is judged 180 ms earlier than it lands: a note can be hit until 310 ms after its time.
+        game.start(.firstCount, offsetMs: 180)
+        XCTAssertEqual(game.lateHitSeconds, 0.31, accuracy: 1e-9)
+        let chart = try XCTUnwrap(game.chart)
+        let now = CACurrentMediaTime()
+        game.update(at: now)
+        let zero = now - game.elapsed
+        let first = Double(chart.notes[0].millisecond) / 1000
+        // Well inside the window, and well after it: the song's clock is read anew on every update.
+        game.update(at: zero + first + 0.25)
+        XCTAssertEqual(game.score.pending.first?.strokeIndex, 0)
+        XCTAssertEqual(game.firstVisible, 0, "a note the scorer still waits for is still drawn")
+        game.update(at: zero + first + 0.40)
+        XCTAssertEqual(game.score.pending.first?.strokeIndex, 1)
+        XCTAssertEqual(game.firstVisible, 1)
+        // Hits judged later than they land close the window sooner; it never opens before the note.
+        game.start(.firstCount, offsetMs: -60)
+        XCTAssertEqual(game.lateHitSeconds, 0.07, accuracy: 1e-9)
+        game.start(.firstCount, offsetMs: -180)
+        XCTAssertEqual(game.lateHitSeconds, 0)
+    }
+
+    @MainActor func testTheHighwayLearnsHowLongAChallengeNoteCanStillBeHit() {
+        let controller = PracticeController(library: UserLibrary(fileURL: nil))
+        let settings = controller.settings
+        defer { controller.stop(); controller.settings = settings }
+        controller.settings.challengeInput = .touch
+        controller.settings.inputOffsetMs = 40
+        controller.settings.micOffsetMs = 90
+        // In practice a note is gone as it reaches the line.
+        XCTAssertEqual(controller.lateHitSeconds, 0)
+        controller.startChallenge()
+        XCTAssertEqual(controller.gameMode, .challenge)
+        // The scorer's 130 ms, and a pad hit is judged 40 ms earlier than it lands.
+        XCTAssertEqual(controller.lateHitSeconds, 0.17, accuracy: 1e-9)
+        controller.settings.inputOffsetMs = -200
+        XCTAssertEqual(controller.lateHitSeconds, 0)
+        controller.stop()
+        XCTAssertEqual(controller.lateHitSeconds, 0)
+    }
+
+    func testANoteCloserToItsTimeIsDrawnOverALaterOne() throws {
+        let chart = try SongChart(take: .first)
+        let field = SongNoteHighway.Field(size: CGSize(width: 700, height: 900), beatDuration: chart.initialBeatDuration)
+        // Just after the eleventh note; the thirteenth has been played.
+        let elapsed = Double(chart.notes[10].millisecond) / 1000 + 0.05
+        let order = SongNoteHighway.drawOrder(notes: chart.notes, firstVisible: 9, elapsed: elapsed, field: field, played: [12])
+        XCTAssertGreaterThanOrEqual(order.count, 4)
+        XCTAssertEqual(order.last, 9, "the note longest past its time is drawn last, over the others")
+        XCTAssertEqual(order, order.sorted(by: >))
+        XCTAssertFalse(order.contains(12))
+        // The list ends at the top edge.
+        let topmost = try XCTUnwrap(order.first)
+        XCTAssertLessThan(field.y(Double(chart.notes[topmost + 1].millisecond) / 1000 - elapsed), -field.side)
+        XCTAssertGreaterThanOrEqual(field.y(Double(chart.notes[topmost].millisecond) / 1000 - elapsed), -field.side)
+    }
+
+    @MainActor func testATempoAskedForWhilePlayingIsNotTakenBack() async throws {
+        let controller = PracticeController(library: UserLibrary(fileURL: nil))
+        let settings = controller.settings
+        defer { controller.stop(); controller.settings = settings }
+        controller.settings.countInBeats = 0
+        controller.settings.accel.enabled = false
+        controller.settings.autoFlipEvery = 0
+        controller.settings.random.enabled = false
+        controller.bpm = 120
+        controller.play()
+        XCTAssertTrue(controller.isPlaying)
+        let deadline = Date().addingTimeInterval(5)
+        while controller.playback.bar == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNotNil(controller.playback.bar, "nothing was heard")
+        // One step every 50 ms for three seconds, across several bars. Each bar was generated a moment
+        // before it is heard, with an older tempo: hearing it must not take a newer one back.
+        var takenBack: [Int] = []
+        for step in 1...60 {
+            controller.bpm = 120 + step
+            try await Task.sleep(for: .milliseconds(50))
+            if controller.bpm != 120 + step { takenBack.append(controller.bpm) }
+        }
+        XCTAssertEqual(takenBack, [])
+        // The last bars made before the last request play out.
+        try await Task.sleep(for: .milliseconds(1200))
+        XCTAssertEqual(controller.bpm, 180)
+        XCTAssertEqual(controller.playback.bpm, 180)
+    }
+
+    @MainActor func testCalibrationLeavesTheTempoThePlayerChose() async throws {
+        let controller = PracticeController(library: UserLibrary(fileURL: nil))
+        let settings = controller.settings
+        defer { controller.stop(); controller.settings = settings }
+        controller.bpm = 132
+        controller.startCalibration(input: .touch)
+        XCTAssertTrue(controller.isPlaying)
+        // The calibration clicks at a tempo of its own. Wait for its count-in and the first click.
+        let deadline = Date().addingTimeInterval(8)
+        while controller.playback.bar?.isCountIn != false, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(controller.playback.bar?.isCountIn, false, "the clicks were never heard")
+        XCTAssertEqual(controller.playback.bpm, Double(PracticeController.calibrationBPM))
+        try await Task.sleep(for: .milliseconds(300))
+        // The sequencer plays what it was asked for, so there is nothing of its own to take over.
+        XCTAssertEqual(controller.bpm, 132)
+    }
+
     @MainActor func testStageCanCalibrateTouchWhileTheChallengeUsesMicrophone() {
         let controller = PracticeController(library: UserLibrary(fileURL: nil))
         let settings = controller.settings

@@ -190,6 +190,72 @@ final class HighwayFieldTests: XCTestCase {
         XCTAssertEqual(field.noteHeight(sameHandGap: 2), 5)                    // never thinner than 5 pt
     }
 
+    /// A tall highway at the fastest note speed, counted in seconds: 0.6 s from the top edge to the
+    /// line, 62 points under it. A full head has left 79 ms after its time.
+    private var tallAndFast: HighwayField {
+        HighwayField(size: CGSize(width: 700, height: 900), beatDuration: 1, visibleBeats: 0.6)
+    }
+
+    func testANoteStaysInViewWhileItCanStillBeHit() {
+        let field = tallAndFast
+        let head = field.side
+        XCTAssertEqual(head, 96)
+        XCTAssertEqual(Double((field.size.height - field.targetY + head / 2) / field.speed), 0.0788, accuracy: 0.0001)
+        // The scorer gives a hit to a note until 130 ms after its time: until then some of it is in view.
+        for late in [0.03, 0.079, 0.1, 0.129] {
+            let y = field.noteY(-late, height: head, lateWindow: 0.13)
+            XCTAssertLessThan(y - head / 2, field.size.height, "\(late) s after its time")
+            XCTAssertGreaterThan(y, field.targetY, "\(late) s after its time")
+        }
+        // It keeps falling all the way, and has just left when the window closes.
+        let ys = stride(from: 0.0, through: 0.13, by: 0.01).map { field.noteY(-$0, height: head, lateWindow: 0.13) }
+        XCTAssertEqual(ys, ys.sorted())
+        XCTAssertEqual(Set(ys).count, ys.count)
+        XCTAssertEqual(ys[0], field.targetY)
+        XCTAssertEqual(field.noteY(-0.13, height: head, lateWindow: 0.13) - head / 2, field.size.height, accuracy: 1e-9)
+        XCTAssertGreaterThan(field.noteY(-0.2, height: head, lateWindow: 0.13) - head / 2, field.size.height)
+        // A flattened head has less of itself to show and leaves sooner: it is held just the same.
+        XCTAssertLessThan(field.noteY(-0.129, height: 5, lateWindow: 0.13) - 2.5, field.size.height)
+        // A larger input offset moves the window later.
+        XCTAssertLessThan(field.noteY(-0.2, height: head, lateWindow: 0.23) - head / 2, field.size.height)
+    }
+
+    func testNotesFallAsBeforeWhereTheyStayInViewAnyway() {
+        // Before its time a note is where it always was, whatever the window.
+        let fast = tallAndFast
+        for early in [0.0, 0.05, 0.3, 0.6] {
+            XCTAssertEqual(fast.noteY(early, height: fast.side, lateWindow: 0.13), fast.y(early))
+        }
+        // No window (practice, where a note is gone as it reaches the line): the plain fall.
+        XCTAssertEqual(fast.noteY(-0.1, height: fast.side, lateWindow: 0), fast.y(-0.1))
+        // Slow notes are still in view when the window closes: nothing changes for them.
+        let slow = HighwayField(size: CGSize(width: 390, height: 520), beatDuration: 1, visibleBeats: 1.4)
+        XCTAssertGreaterThan(Double((slow.size.height - slow.targetY + slow.side / 2) / slow.speed), 0.13)
+        for late in [0.05, 0.13, 0.2, 0.4] {
+            XCTAssertEqual(slow.noteY(-late, height: slow.side, lateWindow: 0.13), slow.y(-late))
+        }
+    }
+
+    func testTheWindowCountsInBeatsOnAFieldThatCountsInBeats() {
+        // The rudiment highway's field counts in beats. At 120 BPM, 0.6 s is 1.2 beats and 130 ms 0.26.
+        let seconds = tallAndFast
+        let beats = HighwayField(size: seconds.size, beatDuration: 1, visibleBeats: 1.2)
+        XCTAssertEqual(beats.noteY(-0.2, height: 96, lateWindow: 0.26),
+                       seconds.noteY(-0.1, height: 96, lateWindow: 0.13), accuracy: 1e-9)
+    }
+
+    func testALateHitsMarkIsWhereTheSlowedNoteWas() {
+        let field = tallAndFast
+        // 20 ms late: the head was 16.9 points under the line when it was hit, not the 27.9 of a plain fall.
+        XCTAssertEqual(field.impactY(-0.02, lateWindow: 0.13) - field.targetY, 16.92, accuracy: 0.01)
+        XCTAssertEqual(field.impactY(-0.02, lateWindow: 0.13), field.noteY(-0.02, height: field.side, lateWindow: 0.13))
+        // Later hits still stay by the receiver: a third of a head under the line at most.
+        XCTAssertEqual(field.impactY(-0.1, lateWindow: 0.13), field.targetY + field.side / 3)
+        // Early hits, and a highway that doesn't slow the fall, are as before.
+        XCTAssertEqual(field.impactY(0.05, lateWindow: 0.13), field.y(0.05))
+        XCTAssertEqual(field.impactY(-0.02) - field.targetY, 27.93, accuracy: 0.01)
+    }
+
     func testSameHandGapsWrapAroundTheCycle() throws {
         // RLRR LRLL in 16ths: 6 ticks apart, 48 ticks long.
         let paradiddle = try XCTUnwrap(RudimentLibrary.all.first { $0.name == "Single Paradiddle" })

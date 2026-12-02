@@ -93,6 +93,8 @@ struct GameSession {
 
     /// Notes are still waiting to be hit or to expire.
     var hasPendingNotes: Bool { !keeper.pending.isEmpty }
+    /// Seconds after its time until which the scorer still gives a hit to a note.
+    var lateWindow: Double { keeper.windows.ok }
 
     mutating func add(_ notes: [ExpectedNote]) {
         keeper.add(notes)
