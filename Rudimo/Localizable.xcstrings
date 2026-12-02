@@ -12367,6 +12367,71 @@
         }
       }
     },
+    "루디먼트로 만든 %lld곡을 리듬 게임으로" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Songs aus Rudiments als Rhythmusspiel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld songs built from rudiments, played as a rhythm game"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld canciones basadas en rudimentos, en un juego de ritmo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld morceaux composés de rudiments, façon jeu de rythme"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルーディメンツで作った%lld曲をリズムゲームで"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "루디먼트로 만든 %lld곡을 리듬 게임으로"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld músicas baseadas em rudimentos, em um jogo de ritmo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld композиций из рудиментов в формате ритм-игры"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在节奏游戏中演奏 %lld 首由基本功编成的歌曲"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在節奏遊戲中演奏 %lld 首由基本功編成的歌曲"
+          }
+        }
+      }
+    },
     "루디먼트를 선택하세요" : {
       "extractionState" : "manual",
       "localizations" : {
