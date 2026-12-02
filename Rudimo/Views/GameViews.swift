@@ -333,6 +333,9 @@ struct GameHUDView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(hud.score)")
                         .font(.system(size: slim ? 22 : (large ? 38 : 28), weight: .heavy, design: .monospaced))
+                        // On a narrow stage the HUD's numbers and words shrink; they never break in two.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .contentTransition(.numericText(value: Double(hud.score)))
                         // The screenshot script finds the HUD's parts by these identifiers.
                         .accessibilityIdentifier("hud-score")
@@ -363,6 +366,8 @@ struct GameHUDView: View {
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
         }
         .animation(.snappy, value: hud.score)
@@ -386,6 +391,7 @@ private struct ComboCounter: View {
                 if multiplier > 1 {
                     Text(verbatim: "x\(multiplier)")
                         .font(.system(size: large ? 18 : 14, weight: .black, design: .monospaced))
+                        .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(fever ? Color.orange : Color.accentColor, in: Capsule())
@@ -394,6 +400,8 @@ private struct ComboCounter: View {
                 }
                 Text("\(combo)")
                     .font(.system(size: slim ? 22 : (large ? 38 : 28), weight: .heavy, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(fever ? AnyShapeStyle(LinearGradient(colors: [.orange, .red], startPoint: .top,
                                                                            endPoint: .bottom))
                                      : AnyShapeStyle(combo >= 10 ? Color.orange : Color.primary))
@@ -436,10 +444,14 @@ private struct JudgmentFlash: View {
             if let judgment {
                 Text(judgment.grade.title)
                     .font(.system(size: large ? 30 : 22, weight: .black, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(judgment.grade.color)
                 if let offset = judgment.offsetMs, judgment.grade != .perfect {
                     Text(offset < 0 ? String(localized: "빠름 \(Int(-offset))ms") : String(localized: "느림 \(Int(offset))ms"))
                         .font(.caption2.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(.secondary)
                 }
             } else {
