@@ -48,9 +48,11 @@ struct HighwayView: View {
                 ? Effects(now: CACurrentMediaTime(), judged: controller.judgedNotes, recent: controller.recentJudgments,
                           lastTap: controller.lastPadTap, fever: fever)
                 : Effects()
+            // Only a challenge has notes below the line; in practice they are gone as they reach it.
+            let lateBeats = stage ? controller.lateHitSeconds * bpm / 60 : 0
             Canvas { context, size in
                 draw(in: context, size: size, playhead: playhead, flipped: flipped, lookaheadBeats: lookahead,
-                     bpm: bpm, effects: effects)
+                     bpm: bpm, lateBeats: lateBeats, effects: effects)
             }
         }
         .background(HighwayPaint.panel)
@@ -155,7 +157,7 @@ struct HighwayView: View {
     }
 
     private func draw(in context: GraphicsContext, size: CGSize, playhead: PracticeController.LivePlayhead?,
-                      flipped: Bool, lookaheadBeats: Double, bpm: Double, effects: Effects) {
+                      flipped: Bool, lookaheadBeats: Double, bpm: Double, lateBeats: Double, effects: Effects) {
         guard size.width > 0, size.height > 0 else { return }
         // With a beat duration of 1 the field counts in beats; ticks are converted on the way in.
         let field = HighwayField(size: size, beatDuration: 1, visibleBeats: lookaheadBeats)
@@ -220,12 +222,13 @@ struct HighwayView: View {
         }
         // Later notes first, so a closer note is drawn over one it overlaps.
         for note in frame.notes.reversed() {
-            let noteY = y(note.tick)
+            let gap = CGFloat(note.sameHandGap) / CGFloat(ticksPerBeat) * field.speed
+            let height = field.noteHeight(sameHandGap: gap)
+            let noteY = field.noteY((note.tick - now) / ticksPerBeat, height: height, lateWindow: lateBeats)
             guard noteY > -field.side, noteY - field.side / 2 < size.height else { continue }
             let stroke = note.stroke
-            let gap = CGFloat(note.sameHandGap) / CGFloat(ticksPerBeat) * field.speed
             HighwayPaint.note(in: context, field: field, hand: stroke.hand, y: noteY,
-                              height: field.noteHeight(sameHandGap: gap),
+                              height: height,
                               accent: stroke.accent,
                               graces: stroke.ornament == .flam ? 1 : stroke.ornament == .drag ? 2 : 0,
                               buzz: stroke.ornament == .buzz,
@@ -236,7 +239,7 @@ struct HighwayView: View {
         let latest = Dictionary(effects.recent.map { ($0.judgment.note.hand, $0) }, uniquingKeysWith: { _, new in new })
         for event in effects.recent {
             drawJudgment(event, in: context, field: field, now: effects.now, beatsPerSecond: bpm / 60,
-                         showsTitle: latest[event.judgment.note.hand] == event)
+                         lateBeats: lateBeats, showsTitle: latest[event.judgment.note.hand] == event)
         }
 
         if playhead?.isGap == true {
@@ -248,7 +251,7 @@ struct HighwayView: View {
     /// The shape a strike leaves where the note was when it was hit (early above the line, late below
     /// it), the grade's name over the receiver, and FAST / SLOW under it for hits off the center.
     private func drawJudgment(_ event: JudgmentEvent, in context: GraphicsContext, field: HighwayField, now: Double,
-                              beatsPerSecond: Double, showsTitle: Bool) {
+                              beatsPerSecond: Double, lateBeats: Double, showsTitle: Bool) {
         let age = now - event.hostTime
         guard age >= 0, age < GameSession.effectSeconds else { return }
         let judgment = event.judgment
@@ -256,7 +259,8 @@ struct HighwayView: View {
         let hand = judgment.note.hand
         // A note that went by untouched has no strike to draw; it greys out and falls away.
         if let offset = judgment.offsetMs {
-            HighwayPaint.hit(in: context, field: field, hand: hand, y: field.impactY(-offset / 1000 * beatsPerSecond),
+            HighwayPaint.hit(in: context, field: field, hand: hand,
+                             y: field.impactY(-offset / 1000 * beatsPerSecond, lateWindow: lateBeats),
                              progress: age / Self.hitSeconds, grade: grade, reduceMotion: reduceMotion)
         }
         guard showsTitle else { return }

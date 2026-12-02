@@ -37,8 +37,22 @@ struct HighwayField {
     func column(_ hand: Hand) -> CGFloat { size.width * (hand == .left ? 0.25 : 0.75) }
     func y(_ secondsToNote: TimeInterval) -> CGFloat { targetY - secondsToNote * speed }
 
-    func impactY(_ secondsToNote: TimeInterval) -> CGFloat {
-        max(side / 2, min(targetY + side / 3, y(secondsToNote)))
+    /// Where a head `height` tall is drawn `secondsToNote` before its time; that is negative once the
+    /// note has passed the line, and the head is below it. `lateWindow` is how long after its time a
+    /// hit still counts for the note, in the same unit. A note that can still be hit must not have
+    /// left the field: the room under the line is small, and fast notes on a tall highway cross it in
+    /// less time than that. Such a note falls below the line only as fast as takes it out of view
+    /// just as its window closes.
+    func noteY(_ secondsToNote: TimeInterval, height: CGFloat, lateWindow: TimeInterval) -> CGFloat {
+        guard secondsToNote < 0, lateWindow > 0 else { return y(secondsToNote) }
+        let wayOut = size.height - targetY + height / 2
+        return targetY - secondsToNote * min(speed, wayOut / lateWindow)
+    }
+
+    /// Where a hit `secondsToNote` early (negative: late) leaves its mark: where a full head was then,
+    /// kept inside the field above and by the receiver below.
+    func impactY(_ secondsToNote: TimeInterval, lateWindow: TimeInterval = 0) -> CGFloat {
+        max(side / 2, min(targetY + side / 3, noteY(secondsToNote, height: side, lateWindow: lateWindow)))
     }
 
     /// Height of a head whose nearest stroke of the same hand is `gap` points away: repeated strokes

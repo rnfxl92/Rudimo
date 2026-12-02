@@ -117,6 +117,14 @@ final class PracticeController {
     var recentJudgments: [JudgmentEvent] { game?.recentJudgments ?? [] }
     /// Grades of the notes judged so far in the running challenge (read every frame, so not observed).
     var judgedNotes: [NoteKey: Grade] { game?.judgedNotes ?? [:] }
+    /// How long after a note of the running game crosses the line a hit still counts for it: the
+    /// scorer's late window, moved by the input's latency offset (a hit is judged that much earlier
+    /// than it lands). Zero outside a game.
+    var lateHitSeconds: Double {
+        guard let game else { return 0 }
+        let offset = game.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
+        return max(0, game.lateWindow + offset / 1000)
+    }
     /// Host time of the latest pad tap per hand, for the stage's lane flash.
     @ObservationIgnored private(set) var lastPadTap: [Hand: Double] = [:]
     @ObservationIgnored private var lastMicLevelUpdate: CFTimeInterval = 0
@@ -837,15 +845,13 @@ final class PracticeController {
                     beginSegment(rudimentID: snap.rudimentID, bpm: Int(snap.bpm.rounded()))
                 }
             }
-            // Adopt changes made by the engine itself (tempo ramp, auto-flip), but never
-            // overwrite a user edit that simply hasn't reached the next cycle yet.
-            let previous = playback
+            // Adopt changes made by the engine itself (tempo ramp, auto-flip), but never overwrite a
+            // user edit that simply hasn't reached the next cycle yet: the engine tells the two apart.
+            let changes = engine.sequencerChanges(in: snap)
             playback = shown
             applyingSnapshot = true
-            if snap.bar != nil, previous.bar != nil, snap.bar?.isCountIn == false {
-                if snap.bpm != previous.bpm { bpm = Int(snap.bpm.rounded()) }
-                if snap.flipped != previous.flipped { flipped = snap.flipped }
-            }
+            if let bpm = changes.bpm { self.bpm = Int(bpm.rounded()) }
+            if let flipped = changes.flipped { self.flipped = flipped }
             applyingSnapshot = false
         }
         if let running = segments.segmentSeconds {

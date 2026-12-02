@@ -6,8 +6,10 @@ enum EngineCommand {
     case setPatterns([SequencerPattern], index: Int, generation: Int, refreshRandom: Bool)
     case setMix(MixSettings, Groove?)
     case setConfig(SequencerConfig)
-    case setBPM(Double)
-    case setFlipped(Bool)
+    /// `revision` numbers the request; bars generated after it carry the number (`BarInfo.tempoRevision`).
+    case setBPM(Double, revision: Int = 0)
+    /// `revision` numbers the request; bars generated after it carry the number (`BarInfo.leadRevision`).
+    case setFlipped(Bool, revision: Int = 0)
     case setOutputLatency(Int)
     case setSample(index: Int, samples: [Float])
     case setRoutine([RoutineStepPlan])
@@ -113,10 +115,12 @@ final class RealtimeBridge: @unchecked Sendable {
             discard(.groove(old), in: context)
         case .setConfig(let config):
             context.core.config = config
-        case .setBPM(let bpm):
+        case .setBPM(let bpm, let revision):
             context.core.bpm = bpm
-        case .setFlipped(let flipped):
+            context.core.tempoRevision = revision
+        case .setFlipped(let flipped, let revision):
             context.core.flipped = flipped
+            context.core.leadRevision = revision
         case .setOutputLatency(let samples):
             context.core.outputLatencySamples = samples
         case .setSample(let index, let samples):

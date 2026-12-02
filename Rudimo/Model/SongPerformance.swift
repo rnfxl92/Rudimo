@@ -52,6 +52,9 @@ final class SongPerformance {
 
     @ObservationIgnored private var audio: SongAudioPlayer?
     @ObservationIgnored private var inputOffset: TimeInterval = 0
+    /// How long after a note crosses the line a hit still counts for it: the scorer's late window,
+    /// moved by the input offset (a hit is judged that much earlier than it lands).
+    var lateHitSeconds: TimeInterval { max(0, score.windows.ok + inputOffset) }
     @ObservationIgnored private var audioStops: AnyCancellable?
     private let onFinish: (SongTake, Int, Double) -> Void
 
@@ -130,7 +133,9 @@ final class SongPerformance {
             recentStrikes.removeAll { elapsed - $0.time >= Strike.lifetime }
         }
         let ms = elapsed * 1000
-        while firstVisible < chart.notes.count && Double(chart.notes[firstVisible].millisecond) < ms - 240 {
+        // A note is drawn until it has fallen out of the highway, and while it can still be hit.
+        while firstVisible < chart.notes.count
+                && Double(chart.notes[firstVisible].millisecond) < ms - max(240, lateHitSeconds * 1000) {
             firstVisible += 1
         }
         while nextNote < chart.notes.count && Double(chart.notes[nextNote].millisecond) < ms {
