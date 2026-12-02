@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Captures the App Store screenshots of one device and language on a booted simulator.
 
-    python3 Scripts/screenshots/capture.py --udid UDID --device iphone|ipad --lang ko [--app PATH]
+    python3 Scripts/screenshots/capture.py --udid UDID --device iphone|ipad|duo --lang ko [--app PATH]
 
 Needs a Debug build of the app for the simulator (the `-autoplayChallenges` and
 `-screenshotRudiment` launch arguments only exist in Debug), idb, and Pillow. The iPhone must be a
-6.9" model (1320×2868, e.g. iPhone 17 Pro Max) and the iPad a 13" one (2064×2752).
+6.9" model (1320×2868, e.g. iPhone 17 Pro Max) and the iPad a 13" one (2064×2752). `duo` is the
+iPhone Duo, folded: the app runs on its cover display, which is what gets captured (1398×2034).
 
 Every run starts from fresh demo data (demo_data.py) and default settings, opens each screen by
 relaunching with `-screenshotRudiment`, and plays the challenge by itself. Results go to
@@ -42,9 +43,11 @@ LOCALES = {
     "ru": ("ru", "ru_RU", "ru", "ru"),
 }
 
-# Points that differ per device.
+# What differs per device: the file name prefix, the display to capture, and points.
 LAYOUT = {
     "iphone": dict(
+        prefix="iPhone",
+        size=(1320, 2868),
         to_library=lambda s: (s.tap_point(41, 84), s.scroll_to_top()),  # back from the practice screen
         # The challenge card is the last one: lift it above the transport bar. Swipe in the margin
         # beside the cards, where no slider or button is under the finger.
@@ -53,8 +56,19 @@ LAYOUT = {
         # devices, rolling ones 0.11 and up.
         sharp=(0.11, 0.10)),
     "ipad": dict(
+        prefix="iPad",
+        size=(2064, 2752),
         to_library=lambda s: None,  # the sidebar is always there
         reveal_challenge=dict(max_y=1150, x=680),  # lift the challenge card above the transport bar
+        sharp=(0.11, 0.10)),
+    # The cover display (1; display 3 is the inner one, black while folded) is 466×678 points and
+    # puts the navigation bar's buttons in a column on the right, the back button first.
+    "duo": dict(
+        prefix="iPhoneDuo",
+        size=(1398, 2034),
+        display=1,
+        to_library=lambda s: (s.tap_point(418, 194), s.scroll_to_top()),
+        reveal_challenge=dict(max_y=500, x=8),  # the transport bar starts at y=547
         sharp=(0.11, 0.10)),
 }
 
@@ -79,9 +93,9 @@ def main():
             text = text.replace("%lld", str(value), 1)
         return text
 
-    sim = Simulator(args.udid)
     layout = LAYOUT[args.device]
-    prefix = "iPhone" if args.device == "iphone" else "iPad"
+    sim = Simulator(args.udid, layout.get("display"))
+    prefix = layout["prefix"]
     out = args.out / folder
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="rudimo-shots-"))
@@ -95,7 +109,13 @@ def main():
         time.sleep(2.5)
 
     def save(name, image_path):
-        Image.open(image_path).convert("RGB").save(out / f"{prefix}-{name}.png")
+        image = Image.open(image_path).convert("RGB")
+        # The App Store takes one size per device: a shot of another display, or of a simulator that
+        # is not the model this layout is for, must not get a store file name.
+        if image.size != layout["size"]:
+            sys.exit(f"{name}: the screenshot is {image.size[0]}x{image.size[1]}, not "
+                     f"{layout['size'][0]}x{layout['size'][1]}; is this the right simulator?")
+        image.save(out / f"{prefix}-{name}.png")
         print("saved", out / f"{prefix}-{name}.png")
 
     def shot(name):
@@ -125,7 +145,7 @@ def main():
         # Library and progress, from the seeded data.
         layout["to_library"](sim)
         shot("05-library")
-        if args.device == "iphone":
+        if args.device != "ipad":
             sim.tap("Lv ", contains=True)
         else:
             sim.tap_point(240, 53)  # "More" menu; sidebar rows aren't exposed to accessibility on iPad
@@ -143,7 +163,7 @@ def main():
         # Challenge history of the Single Paradiddle.
         launch("builtin.single-paradiddle")
         sim.scroll_above(L("기록"), **layout["reveal_challenge"])
-        sim.tap(L("기록"))
+        sim.tap_until(L("기록"), appears=L("최근 기록"))
         time.sleep(1.5)
         shot("04-history")
 
