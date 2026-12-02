@@ -120,6 +120,11 @@ public struct BarInfo: Sendable, Equatable {
     public var nextPatternIndex = -1
     /// Cycles played since the last auto-flip, before this one.
     public var cyclesSinceFlip = 0
+    /// The numbers of the newest tempo request and the newest lead request applied before this bar
+    /// was generated (see `RequestedSettings`). A bar with an older number was made before the newest
+    /// request and still carries the value that request replaced.
+    public var tempoRevision = 0
+    public var leadRevision = 0
 
     /// The sequencer's counters as they were when this bar was generated.
     var counters: CycleCounters {
@@ -489,6 +494,10 @@ public struct SequencerCore {
     var patterns: [SequencerPattern] = []
     var generation = 0
     var bpm: Double = 80
+    /// Numbers of the newest tempo and lead requests applied; every bar generated from then on
+    /// carries them (`BarInfo.tempoRevision`, `.leadRevision`).
+    var tempoRevision = 0
+    var leadRevision = 0
     var config = SequencerConfig()
     var outputLatencySamples = 0
     /// Steps of the routine being played; empty for normal practice.
@@ -772,6 +781,8 @@ public struct SequencerCore {
         var info = BarInfo(startSample: Int64(barStart.rounded()), samplesPerTick: spt, ticks: 0,
                            patternIndex: patterns.isEmpty ? -1 : patternIndex, generation: generation,
                            flipped: flipped, bpm: bpm, isCountIn: false, cycle: cycle)
+        info.tempoRevision = tempoRevision
+        info.leadRevision = leadRevision
         // The count-in bar carries the starting counters too, so a preview can predict the first cycle.
         info.counters = counters
         info.nextPatternIndex = nextPatternIndex ?? -1
