@@ -1,7 +1,8 @@
 Rudimo ist eine Übungs-App für Schlagzeuger. Arbeite die 40 PAS International Drum Rudiments sowie Aufwärm- und Akzentübungen durch – mit sample-genauem Metronom und Drum-Guide.
 
 Üben
-• Drei Ansichten: Handsatz, Noten und Noten-Highway
+• Drei Ansichten: Noten, Handsatz und Noten-Highway
+• Zu jedem mitgelieferten Rudiment eine Kurzanleitung: was es ist, wie man es spielt und Übetipps
 • 20–240 BPM, Tap-Tempo, letztes und bestes Tempo je Rudiment
 • Hände tauschen, automatischer Handwechsel, nur eine Hand hören
 • Speed Builder, zufällige Rudiments, Lückenklick
@@ -14,6 +15,11 @@ Herausforderungen
 • Bewertung Perfect/Good/OK mit FAST/SLOW, Combo-Multiplikator bis ×4 und Fieber-Modus
 • Ränge S bis D, bis zu 3 Sterne und eine Tempoleiter
 • Timing-Analyse: früh/spät, Abweichung pro Hand und deine schwächste Note
+
+Song-Bühne
+• 8 Songs aus Rudiments, je zwei Takes, für Einsteiger bis Fortgeschrittene
+• Spiele die fallenden Noten auf den Bildschirm-Pads und behalte deine Bestwertung für jeden Take
+• Starte mit dem Tutorial First Count; alles läuft offline
 
 Motivation
 • Level und XP, 17 Abzeichen und eine Tagesaufgabe

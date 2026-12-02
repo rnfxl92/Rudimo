@@ -1,1 +1,9 @@
-Primera versión: 40 rudimentos PAS, retos de juego rítmico, evaluación por micrófono, rutinas, insignias y reto diario.
+Novedades
+• Escenario musical: toca 8 canciones hechas con rudimentos siguiendo las notas que caen. Funciona sin conexión y puedes empezar con el tutorial First Count.
+• Pantalla de práctica reorganizada: la partitura es ahora la vista predeterminada y las opciones habituales se activan con un toque.
+• Cada rudimento incluido tiene ahora una guía breve: qué es, cómo se toca y consejos de práctica.
+• La autopista de notas y el escenario de los retos tienen el mismo aspecto que el Escenario musical, con menta para la mano izquierda y naranja para la derecha en toda la app.
+
+Correcciones
+• Al cambiar varias veces seguidas el tempo o la mano durante la reproducción, a veces se volvía a un valor anterior.
+• En los retos y las canciones, las notas que aún se podían tocar desaparecían antes de tiempo.

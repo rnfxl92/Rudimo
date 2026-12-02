@@ -1,1 +1,9 @@
-Première version : 40 rudiments PAS, défis façon jeu de rythme, évaluation au micro, routines, badges et défi du jour.
+Nouveautés
+• Scène musicale : jouez 8 morceaux construits avec des rudiments en suivant les notes qui tombent. Elle fonctionne hors ligne, et le tutoriel First Count vous aide à démarrer.
+• Écran d’entraînement réorganisé : la partition est désormais l’affichage par défaut et les options courantes s’activent d’un geste.
+• Chaque rudiment intégré a maintenant un guide court : présentation, exécution et conseils de travail.
+• L’autoroute de notes et la scène des défis reprennent l’apparence de la Scène musicale, en vert menthe pour la main gauche et en orange pour la droite partout.
+
+Corrections
+• Changer plusieurs fois de suite le tempo ou inverser les mains pendant la lecture pouvait faire revenir une valeur précédente.
+• Dans les défis et les morceaux, des notes encore jouables quittaient l’écran trop tôt.

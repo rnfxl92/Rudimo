@@ -288,9 +288,12 @@ extension BarInfo {
 }
 
 /// The last few generated bars, stored inline (no heap storage) so it can be copied on the audio thread.
+/// Eight of them: a challenge is shown behind the sound by the pad's latency offset, and with one-beat
+/// bars at a fast tempo the bar on screen is several bars behind the newest one generated.
 struct BarWindow: Sendable {
-    static let capacity = 4
+    static let capacity = 8
     private var b0 = BarInfo.empty, b1 = BarInfo.empty, b2 = BarInfo.empty, b3 = BarInfo.empty
+    private var b4 = BarInfo.empty, b5 = BarInfo.empty, b6 = BarInfo.empty, b7 = BarInfo.empty
     private var head = 0
     private(set) var count = 0
 
@@ -300,7 +303,11 @@ struct BarWindow: Sendable {
             case 0: b0
             case 1: b1
             case 2: b2
-            default: b3
+            case 3: b3
+            case 4: b4
+            case 5: b5
+            case 6: b6
+            default: b7
             }
         }
         set {
@@ -308,7 +315,11 @@ struct BarWindow: Sendable {
             case 0: b0 = newValue
             case 1: b1 = newValue
             case 2: b2 = newValue
-            default: b3 = newValue
+            case 3: b3 = newValue
+            case 4: b4 = newValue
+            case 5: b5 = newValue
+            case 6: b6 = newValue
+            default: b7 = newValue
             }
         }
     }
@@ -351,6 +362,9 @@ public struct PlaybackSnapshot: Sendable, Equatable {
     public var bar: BarInfo?
     /// Position inside `bar`, in ticks.
     public var tick: Double = 0
+    /// Ticks since the end of `bar` when it is the last one of a limited run and has been played to
+    /// its end; 0 otherwise. `tick` stays inside the bar.
+    public var overrun: Double = 0
     public var bpm: Double = 0
     public var flipped = false
     public var generation = 0
@@ -420,6 +434,9 @@ struct PublishedState: Sendable {
             snap.bar = bar
             let tick = Double(audible - bar.startSample) / bar.samplesPerTick
             snap.tick = min(max(0, tick), Double(bar.ticks) - 0.001)
+            // Past the end of a bar there is always the next one, except after the last bar of a
+            // limited run. What is still on a highway then keeps falling.
+            if finishSample != .max, tick > Double(bar.ticks) { snap.overrun = tick - Double(bar.ticks) }
             snap.bpm = bar.bpm
             snap.flipped = bar.flipped
             snap.generation = bar.generation

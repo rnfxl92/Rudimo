@@ -1,1 +1,9 @@
-First release: 40 PAS rudiments, rhythm-game challenges, microphone judging, routines, badges and a daily challenge.
+New
+• Song stage: play 8 songs built from rudiments by hitting the falling notes. It works offline, and the First Count tutorial gets you started.
+• A tidier practice screen: standard notation is now the default view, and everyday options are one tap away.
+• Every built-in rudiment now has a short guide: what it is, how to play it and practice tips.
+• The note highway and the challenge stage share the look of the Song stage, with mint for the left hand and orange for the right everywhere.
+
+Fixed
+• The tempo or the lead hand could revert to an earlier value after several changes during playback.
+• Notes you could still hit left the screen early in challenges and songs.

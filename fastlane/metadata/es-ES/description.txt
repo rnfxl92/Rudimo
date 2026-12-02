@@ -1,7 +1,8 @@
 Rudimo es una app de práctica para bateristas. Trabaja los 40 rudimentos internacionales de la PAS además de calentamientos y estudios de acentos, con un metrónomo y una guía de batería precisos al sample.
 
 Práctica
-• Tres vistas: sticking, partitura y autopista de notas
+• Tres vistas: partitura, sticking y autopista de notas
+• Una guía breve de cada rudimento incluido: qué es, cómo se toca y consejos de práctica
 • 20–240 BPM, tap tempo y último y mejor tempo de cada rudimento
 • Cambio de mano, cambio automático y escuchar una sola mano
 • Speed builder, rudimentos aleatorios y clic con huecos
@@ -14,6 +15,11 @@ Retos
 • Evaluación Perfect/Good/OK con FAST/SLOW, multiplicador de combo hasta ×4 y modo Fiebre
 • Rangos de S a D, hasta 3 estrellas y escalera de velocidad
 • Análisis de ritmo: adelantos y retrasos, desviación por mano y tu nota más débil
+
+Escenario musical
+• 8 canciones hechas con rudimentos, dos tomas de cada una, de principiante a avanzado
+• Toca las notas que caen en los pads en pantalla y guarda tu mejor puntuación de cada toma
+• Empieza con el tutorial First Count; todo funciona sin conexión
 
 Motivación
 • Niveles y XP, 17 insignias y un reto diario

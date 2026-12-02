@@ -117,13 +117,13 @@ final class PracticeController {
     var recentJudgments: [JudgmentEvent] { game?.recentJudgments ?? [] }
     /// Grades of the notes judged so far in the running challenge (read every frame, so not observed).
     var judgedNotes: [NoteKey: Grade] { game?.judgedNotes ?? [:] }
-    /// How long after a note of the running game crosses the line a hit still counts for it: the
-    /// scorer's late window, moved by the input's latency offset (a hit is judged that much earlier
-    /// than it lands). Zero outside a game.
+    /// How long after a note of the running game crosses the line on screen a hit still counts for
+    /// it. With the pads that is the scorer's late window: the stage is shown by the clock hits are
+    /// judged by (see `displayDelaySeconds`). A microphone hit is judged earlier than it is reported
+    /// by its offset, which moves the window on a stage that stays with the sound. Zero outside a game.
     var lateHitSeconds: Double {
         guard let game else { return 0 }
-        let offset = game.input == .microphone ? settings.micOffsetMs : settings.inputOffsetMs
-        return max(0, game.lateWindow + offset / 1000)
+        return game.input == .microphone ? max(0, game.lateWindow + settings.micOffsetMs / 1000) : game.lateWindow
     }
     /// Host time of the latest pad tap per hand, for the stage's lane flash.
     @ObservationIgnored private(set) var lastPadTap: [Hand: Double] = [:]
@@ -271,12 +271,29 @@ final class PracticeController {
 
     func livePlayhead(lookaheadCycles: Int = 4) -> LivePlayhead? {
         guard isPlaying, let engine else { return nil }
-        let snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
+        let snap = engine.snapshot(atHostSeconds: CACurrentMediaTime() - displayDelaySeconds)
         guard snap.run == currentRun, let bar = snap.bar else { return nil }
-        let tick = bar.isCountIn ? snap.tick - Double(bar.ticks) : snap.tick
         let cycles = upcomingCycles(after: snap, bar: bar, count: lookaheadCycles)
-        return LivePlayhead(tick: tick, cycles: cycles, passed: cycleTrail.passed,
+        return LivePlayhead(tick: Self.playheadTick(of: snap, in: bar), cycles: cycles, passed: cycleTrail.passed,
                             isGap: !bar.isCountIn && bar.isGap, bpm: bar.bpm)
+    }
+
+    /// Ticks from the start of the cycle a snapshot is in: negative during the count-in, and past the
+    /// cycle's length once the last bar of a run has been played to its end.
+    nonisolated static func playheadTick(of snap: PlaybackSnapshot, in bar: BarInfo) -> Double {
+        if bar.isCountIn { return snap.tick - Double(bar.ticks) }
+        return snap.overrun > 0 ? Double(bar.ticks) + snap.overrun : snap.tick
+    }
+
+    /// How much later than the sound a challenge played on the pads is shown: the pads' latency
+    /// offset (earlier, when it is negative). A touch is timed exactly, so the offset says how far the
+    /// player's sense of the beat is from the app's (earphones that play late). A pad hit is judged
+    /// that much earlier than it lands, and on a stage that runs that far behind, a note is on the
+    /// judgment line exactly when a hit on it is on time. The microphone's offset is mostly how late
+    /// the microphone reports a hit that was on time, so that stage stays with the sound.
+    var displayDelaySeconds: Double {
+        guard let game, game.mode == .challenge, game.input == .touch else { return 0 }
+        return settings.inputOffsetMs / 1000
     }
 
     /// The cycles the highway draws from `bar` on. The sequencer predicts them with its own rules;
@@ -808,7 +825,7 @@ final class PracticeController {
         } else {
             engineStalledSince = Date()
         }
-        var snap = engine.snapshot(atHostSeconds: CACurrentMediaTime())
+        var snap = engine.snapshot(atHostSeconds: CACurrentMediaTime() - displayDelaySeconds)
         // Until the audio thread has picked up this run's start, its state still describes the last run.
         guard snap.run == currentRun else { return }
         resolveIDs(&snap)

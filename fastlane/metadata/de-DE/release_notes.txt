@@ -1,1 +1,9 @@
-Erste Version: 40 PAS-Rudiments, Rhythmusspiel-Herausforderungen, Mikrofon-Bewertung, Routinen, Abzeichen und Tagesaufgabe.
+Neu
+• Song-Bühne: Spiele 8 Songs aus Rudiments zu den fallenden Noten. Sie funktioniert offline, und das Tutorial First Count erleichtert den Einstieg.
+• Aufgeräumter Übungsbildschirm: Noten sind jetzt die Standardansicht, häufig genutzte Optionen schaltest du mit einem Tipp ein und aus.
+• Zu jedem mitgelieferten Rudiment gibt es jetzt eine Kurzanleitung: was es ist, wie man es spielt und Übetipps.
+• Noten-Highway und die Bühne der Herausforderungen sehen jetzt aus wie die Song-Bühne – überall Mint für die linke und Orange für die rechte Hand.
+
+Behoben
+• Wurden Tempo oder Hände beim Abspielen mehrmals hintereinander geändert, sprang die Einstellung manchmal auf einen früheren Wert zurück.
+• In Herausforderungen und Songs verschwanden Noten, die noch spielbar waren, zu früh vom Bildschirm.

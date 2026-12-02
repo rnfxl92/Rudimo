@@ -288,7 +288,7 @@ struct SongStageView: View {
     }
 
     private var headerBPM: Int? {
-        if game.phase == .playing, let chart = game.chart { return chart.bpm(at: game.elapsed) }
+        if game.phase == .playing, let chart = game.chart { return chart.bpm(at: game.displayElapsed) }
         return averageBPMs[game.take]
     }
 

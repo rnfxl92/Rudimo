@@ -17,6 +17,8 @@ final class RequestedSettingsTests: XCTestCase {
         private(set) var flipped = false
         private var requests: RequestedSettings
         private(set) var last = PlaybackSnapshot()
+        /// Host time of the end of the buffer rendered last.
+        private(set) var hostSeconds = 0.0
         /// Every bar that was heard, once each, oldest first.
         private(set) var heard: [BarInfo] = []
 
@@ -54,10 +56,11 @@ final class RequestedSettingsTests: XCTestCase {
             var right = left
             left.withUnsafeMutableBufferPointer { l in
                 right.withUnsafeMutableBufferPointer { r in
-                    bridge.render(frames: Self.frames, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: nil)
+                    bridge.render(frames: Self.frames, left: l.baseAddress!, right: r.baseAddress!, hostSeconds: hostSeconds)
                 }
             }
-            let snap = bridge.publishedState().snapshot(atHostSeconds: nil)
+            hostSeconds += Double(Self.frames) / Self.rate
+            let snap = bridge.publishedState().snapshot(atHostSeconds: hostSeconds)
             let changes = requests.changes(heardIn: snap)
             if let bpm = changes.bpm { self.bpm = Int(bpm.rounded()) }
             if let flipped = changes.flipped { self.flipped = flipped }
@@ -166,6 +169,58 @@ final class RequestedSettingsTests: XCTestCase {
         XCTAssertEqual(rig.heard.map(\.tempoRevision), [1, 3, 3])
         XCTAssertEqual(rig.heard.map(\.flipped), [false, true, true])
         XCTAssertEqual(rig.heard.map(\.bpm), [120, 110, 110])
+    }
+
+    func testTimeRunsOnAfterTheLastBarOfALimitedRun() {
+        // One cycle of a second, then nothing: what is still on a highway keeps falling.
+        let rig = Rig(paradiddle, bpm: 120, config: SequencerConfig(countInBeats: 0, stopAfterCycles: 1))
+        XCTAssertTrue(rig.run { $0.bar != nil })
+        XCTAssertEqual(rig.last.overrun, 0)
+        XCTAssertTrue(rig.run(seconds: 2) { $0.overrun > 0 })
+        let first = rig.last
+        XCTAssertEqual(first.tick, 48, accuracy: 0.01, "the position stays inside the bar")
+        rig.run(seconds: 0.1)
+        // A tick lasts 1/48 s at 120 BPM: 0.1 s later the overrun is 4.8 ticks longer.
+        XCTAssertEqual(rig.last.overrun - first.overrun, 4.8, accuracy: 0.3)
+        XCTAssertEqual(rig.last.bar?.cycle, 0)
+        // The highway's playhead is past the end of the cycle (48 ticks) by as much.
+        let bar = rig.last.bar!
+        XCTAssertEqual(PracticeController.playheadTick(of: rig.last, in: bar), 48 + rig.last.overrun)
+        XCTAssertGreaterThan(rig.last.overrun, 4)
+        // What the screen holds between two notes does not change with it.
+        XCTAssertEqual(rig.last.heldAtNote(of: paradiddle).overrun, 0)
+    }
+
+    func testARunWithoutAnEndHasNoOverrun() {
+        let rig = Rig(paradiddle, bpm: 120)
+        var overran = false
+        rig.run(seconds: 3.2) { overran = overran || rig.last.overrun != 0 }
+        XCTAssertFalse(overran)
+        // Not even when asked about a moment the sequencer has not generated a bar for yet.
+        let ahead = rig.bridge.publishedState().snapshot(atHostSeconds: rig.hostSeconds + 3)
+        XCTAssertNotNil(ahead.bar)
+        XCTAssertEqual(ahead.overrun, 0)
+        // A limited run asked the same way is that far past its end.
+        let limited = Rig(paradiddle, bpm: 120, config: SequencerConfig(countInBeats: 0, stopAfterCycles: 1))
+        limited.run(seconds: 0.5)
+        XCTAssertEqual(limited.last.overrun, 0)
+        limited.run(seconds: 0.7)   // past the end of its only bar
+        let after = limited.bridge.publishedState().snapshot(atHostSeconds: limited.hostSeconds + 3)
+        XCTAssertGreaterThan(after.overrun, 96)
+    }
+
+    func testABarHeardAMomentAgoIsStillKnown() {
+        // One beat at 240 BPM: a bar lasts a quarter of a second. A challenge shown 300 ms behind the
+        // sound over earphones that play 200 ms late asks for the bar of half a second ago.
+        let short = Rudiment(id: "custom.one-beat", number: nil, name: "One beat", category: .custom, beats: 1,
+                             strokes: [Stroke(tick: 0, hand: .right), Stroke(tick: 12, hand: .left)])
+        let rig = Rig(short, bpm: 240)
+        rig.run(seconds: 2)
+        var missing = 0
+        rig.run(seconds: 1) {
+            if rig.bridge.publishedState().snapshot(atHostSeconds: rig.hostSeconds - 0.55).bar == nil { missing += 1 }
+        }
+        XCTAssertEqual(missing, 0)
     }
 
     func testRequestsMergedWhileStoppedKeepTheNewestNumber() {

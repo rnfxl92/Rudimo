@@ -132,6 +132,7 @@ extension PlaybackSnapshot {
     func heldAtNote(of rudiment: Rudiment?) -> PlaybackSnapshot {
         var shown = self
         shown.upcomingBars = []
+        shown.overrun = 0
         guard let bar else {
             shown.tick = 0
             return shown
