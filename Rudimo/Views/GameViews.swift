@@ -354,24 +354,106 @@ struct GameHUDView: View {
             ProgressView(value: Double(min(hud.judged, total)), total: Double(max(total, 1)))
                 .tint(hud.isFever ? HandPalette.apricot : HandPalette.mint)
             if !slim {
-                HStack {
-                    Text(String(localized: "정확도 \(percentText(hud.accuracy))"))
-                    // The transport bar, which shows the tempo, is hidden during a challenge.
-                    Text(String(localized: "\(Int(controller.playback.bpm)) BPM"))
-                    if hud.input == .microphone {
-                        Label(String(localized: "마이크 · 손 구분 없음"), systemImage: "mic.fill")
-                    }
-                    Spacer()
-                    StarsView(stars: ScoreKeeper.stars(for: hud.accuracy), size: 14)
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                HUDStats(accuracy: hud.accuracy, bpm: Int(controller.playback.bpm),
+                         note: hud.input == .microphone ? String(localized: "마이크 · 손 구분 없음") : nil)
             }
         }
         .animation(.snappy, value: hud.score)
         .animation(.easeInOut(duration: 0.3), value: hud.isFever)
+    }
+}
+
+/// Under the progress bar: accuracy, tempo and stars, and with the microphone the note that hands are
+/// not told apart. On one line where that fits; otherwise the note goes under the numbers, then the
+/// tempo too, and last everything gets a line of its own. Nothing is shrunk or cut short to stay on
+/// one line: next to the numbers the note used to end in an ellipsis on a phone, in the longer
+/// languages.
+struct HUDStats: View {
+    let accuracy: Double
+    let bpm: Int
+    /// What the microphone does not do, while it is the input.
+    var note: String?
+
+    var body: some View {
+        Group {
+            if let note {
+                ViewThatFits(in: .horizontal) {
+                    line { accuracyLabel; tempoLabel; label(note) }
+                    // The note under the numbers, in as many lines as it needs. It is not one of
+                    // the things the numbers' arrangement is chosen by: among the candidates it
+                    // counted with the width of its single line, and a note too long for one line
+                    // threw out every arrangement but the last.
+                    VStack(alignment: .leading, spacing: 2) {
+                        numbers
+                        wrapped(note)
+                    }
+                }
+            } else {
+                numbers
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+
+    /// Accuracy, tempo and stars: on one line, or the tempo under the accuracy, or a line each
+    /// (smaller, if even that is too wide).
+    private var numbers: some View {
+        ViewThatFits(in: .horizontal) {
+            line { accuracyLabel; tempoLabel }
+            VStack(alignment: .leading, spacing: 2) {
+                line { accuracyLabel }
+                tempoLabel
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Group { accuracyLabel; tempoLabel }.minimumScaleFactor(0.5)
+                stars
+            }
+        }
+    }
+
+    /// Texts on the left, the stars on the right.
+    private func line<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack {
+            content()
+            Spacer()
+            stars
+        }
+    }
+
+    // Each number keeps the width of its widest value: the arrangement is chosen by width, and it
+    // must not change mid-run when the accuracy loses a digit, or at the start, when the tempo
+    // goes from the 0 of the first moment to its three digits.
+    private var accuracyLabel: some View {
+        steady(String(localized: "정확도 \(percentText(accuracy))"), widest: String(localized: "정확도 \(percentText(1))"))
+    }
+
+    /// The transport bar, which shows the tempo, is hidden during a challenge.
+    private var tempoLabel: some View {
+        steady(String(localized: "\(bpm) BPM"), widest: String(localized: "\(max(bpm, 100)) BPM"))
+    }
+
+    private func steady(_ text: String, widest: String) -> some View {
+        Text(widest)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .leading) { Text(text) }
+    }
+
+    private var stars: some View {
+        StarsView(stars: ScoreKeeper.stars(for: accuracy), size: 14)
+    }
+
+    private func label(_ note: String) -> some View {
+        Label(note, systemImage: "mic.fill")
+    }
+
+    /// The note with as many lines as it needs.
+    private func wrapped(_ note: String) -> some View {
+        label(note)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
