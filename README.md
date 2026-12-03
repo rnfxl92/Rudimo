@@ -84,6 +84,9 @@ python3 Scripts/screenshots/capture.py --udid <iPhone Duo UDID> --device duo --l
 - Debug 빌드에만 있는 실행 인자를 써요. `-autoplayChallenges`는 챌린지를 자동으로 연주하고, `-screenshotRudiment <id>`는 그 루디먼트를 연 채로 시작해요.
 - 언어를 바꾸면 시뮬레이터를 재부팅해요(상태 표시줄 날짜도 그 언어로 나오게). 챌린지 무대와 결과 화면만 다시 찍으려면 `--only stage`를, 나머지 네 화면만 다시 찍으려면 `--only screens`를 붙이세요. HUD가 또렷한 프레임이 없으면 챌린지를 최대 네 번까지 다시 연주해요.
 - 챌린지 무대의 HUD와 하이웨이 위치는 접근성 식별자(`hud-score`, `hud-judgment`, `hud-combo`, `note-highway`)로 찾아요. 무대 배치를 바꿔도 좌표를 다시 잴 필요가 없어요.
+- 화면마다 그 화면에만 있는 요소(라이브러리의 곡 스테이지 버튼, "내 진행" · "최근 기록" · "챌린지 결과" 제목)가 보일 때만 그 이름으로 저장해요. 탭이 빗나가 다른 화면이 떠 있거나, 화면에 아무것도 없거나(펼친 Duo의 커버 디스플레이는 꺼져 있어요), 크기가 기기와 다르거나, idb · simctl이 응답하지 않으면 저장하지 않고 멈춰요.
+- iPad는 여섯 화면 모두에 사이드바(라이브러리)가 보여요. 라이브러리 모양을 바꿨다면 iPad는 `05-library`만이 아니라 여섯 장을 다 다시 찍으세요.
+- 스크립트의 테스트는 시뮬레이터 없이 돌아요: `python3 -m unittest discover -s Scripts/screenshots`.
 
 ## 빌드
 

@@ -100,14 +100,15 @@ struct LibraryView: View {
 
     private var summarySection: some View {
         Section {
-            HStack(spacing: 16) {
-                summaryItem(title: String(localized: "오늘"), value: formatDuration(library.todaySeconds))
+            // Eight points around the dividers: in the iPad's sidebar every point goes to the numbers.
+            HStack(spacing: 8) {
+                LibrarySummaryItem(title: String(localized: "오늘"), value: formatDuration(library.todaySeconds))
                 Divider()
-                summaryItem(title: String(localized: "연속"), value: String(localized: "\(library.streakDays)일"))
+                LibrarySummaryItem(title: String(localized: "연속"), value: String(localized: "\(library.streakDays)일"))
                 Divider()
-                summaryItem(title: String(localized: "전체"), value: formatDuration(library.totalSeconds))
+                LibrarySummaryItem(title: String(localized: "전체"), value: formatDuration(library.totalSeconds))
                 Divider()
-                summaryItem(title: String(localized: "별"), value: "★ \(library.totalStars)")
+                LibrarySummaryItem(title: String(localized: "별"), value: "★ \(library.totalStars)")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
@@ -126,12 +127,22 @@ struct LibraryView: View {
                 HStack(spacing: 12) {
                     Text("Lv \(level.level)")
                         .font(.headline.monospacedDigit())
+                        // Never the one to give way: a long label would break it after "Lv".
+                        .fixedSize()
                     ProgressView(value: Double(level.progress), total: Double(max(1, level.needed)))
+                        .frame(minWidth: 44)
                     Spacer(minLength: 4)
-                    Label(library.isTodayDailyDone ? String(localized: "오늘 완료") : String(localized: "오늘의 챌린지"),
-                          systemImage: library.isTodayDailyDone ? "checkmark.seal.fill" : "calendar.badge.clock")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(library.isTodayDailyDone ? .green : .orange)
+                    // Whole words: in the iPad's sidebar "Ежедневное испытание" was hyphenated. The
+                    // label is laid out first, on one line where the row has room for it next to a
+                    // bar of 44 points and a word per line where it has not; the bar takes the rest.
+                    Label {
+                        WrappingWords(text: library.isTodayDailyDone ? String(localized: "오늘 완료") : String(localized: "오늘의 챌린지"))
+                    } icon: {
+                        Image(systemName: library.isTodayDailyDone ? "checkmark.seal.fill" : "calendar.badge.clock")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(library.isTodayDailyDone ? .green : .orange)
+                    .layoutPriority(1)
                 }
             }
             .buttonStyle(.plain)
@@ -172,14 +183,6 @@ struct LibraryView: View {
         } header: {
             Label(String(localized: "루틴"), systemImage: "list.bullet.rectangle")
         }
-    }
-
-    private func summaryItem(title: String, value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.headline.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private func row(_ rudiment: Rudiment) -> some View {
@@ -336,17 +339,78 @@ func formatClock(_ seconds: Double) -> String {
     return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
 }
 
+/// One of the four numbers at the top of the library. In the iPad's sidebar each has about 50 points
+/// of width: a label a few points wider was hyphenated onto two lines ("Сего-дня", "Ge-samt"), and
+/// "9 Std. 7 Min." stood in four lines, a word each. The number keeps to two lines and the label to
+/// whole words, smaller where they have to be: "Aujourd'hui" is shown small rather than cut short.
+struct LibrarySummaryItem: View {
+    let title: String
+    let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// A time of two parts ("9 Std. 7 Min.") with each number tied to its unit by a no-break space:
+    /// in two lines it then reads "9 Std." over "7 Min.", not "9 Std. 7" over "Min.". A value with
+    /// one number keeps its space, so that it can still break in a narrow column.
+    nonisolated static func bound(_ value: String) -> String {
+        guard value.split(whereSeparator: { !$0.isNumber }).count >= 2 else { return value }
+        let characters = Array(value)
+        return String(characters.indices.map { index -> Character in
+            let tied = characters[index] == " " && index > 0 && characters[index - 1].isNumber
+                && index + 1 < characters.count && !characters[index + 1].isNumber
+            return tied ? "\u{00A0}" : characters[index]
+        })
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(Self.bound(value))
+                .font(.headline.monospacedDigit())
+                // At the accessibility sizes two lines cannot hold it at any size: there it wraps
+                // as it needs to, as before, and is not cut short.
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                .minimumScaleFactor(textSize.isAccessibilitySize ? 1 : 0.7)
+            WrappingWords(text: title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// The way into the song stage, drawn like the stage (its band, its dark panel, its colors) so that
 /// it reads as the game it opens rather than as one more row of the list.
 struct SongStageBanner: View {
+    var title = String(localized: "곡 스테이지")
+    var caption = Self.caption(songs: StageSong.all.count)
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.displayScale) private var displayScale
+    /// The least room the words get next to the band: with less, the caption turns into a column of
+    /// single words. It grows with the text. At the default size, with the band at 2x, the play
+    /// circle and the spacing it comes to 246 points, which the iPad's sidebar (about 260 inside
+    /// the card) still has.
+    @ScaledMetric(relativeTo: .caption) private var wordsFloor: CGFloat = 92
+
+    /// The size of the band's picture next to the words. Every screen shows the same part of it, the
+    /// three players, with each of its pixels a whole number of device pixels and as near to half a
+    /// point as that allows: 96 by 42 points at 2x and 128 by 56 at 3x. (At 96 by 42 a 3x screen
+    /// showed a smaller part, with the two outer players cut off.)
+    nonisolated static func artSize(displayScale: CGFloat) -> CGSize {
+        let pixel = max(1, (displayScale / 2).rounded()) / displayScale
+        return CGSize(width: CGFloat(PixelBandView.bandSize.columns) * pixel,
+                      height: CGFloat(PixelBandView.bandSize.rows) * pixel)
+    }
+
+    /// The line under the title: how many songs there are and that they are a game.
+    nonisolated static func caption(songs: Int, bundle: Bundle = .main, locale: Locale = .current) -> String {
+        String(localized: "루디먼트로 만든 \(songs)곡을 리듬 게임으로", bundle: bundle, locale: locale)
+    }
 
     var body: some View {
         Group {
             if textSize.isAccessibilitySize {
                 row(art: false)
             } else {
-                // A narrow sidebar leaves the words too little room next to the band: it goes first.
+                // The band shows wherever the words still fit next to it (see `row`).
                 ViewThatFits(in: .horizontal) {
                     row(art: true)
                     row(art: false)
@@ -363,26 +427,25 @@ struct SongStageBanner: View {
     private func row(art: Bool) -> some View {
         HStack(spacing: 12) {
             if art {
+                let size = Self.artSize(displayScale: displayScale)
                 PixelBandView(beat: 0, lastHand: nil, hitAge: .infinity, take: 1)
-                    .frame(width: 96, height: 42)
+                    .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(String(localized: "곡 스테이지"))
+                // Both break between words only (see `WrappingWords`).
+                WrappingWords(text: title, staysWhole: true)
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text(String(localized: "루디먼트로 만든 \(StageSong.all.count)곡을 리듬 게임으로"))
+                WrappingWords(text: caption)
                     .font(.caption)
                     .foregroundStyle(HandPalette.mint)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            // `ViewThatFits` goes by ideal widths, and a line of text would ideally not wrap at all:
-            // with the band the words ask for this much and take what is left, wrapping in it. With
-            // less than that left, the row without the band is used.
-            // 92 points: with the band, the play circle and the spacing that is 246, which the iPad's
-            // sidebar (about 260 inside the card) still has.
-            .frame(minWidth: art ? 92 : nil, idealWidth: art ? 92 : nil, maxWidth: .infinity, alignment: .leading)
+            // `ViewThatFits` goes by ideal widths. Next to the band the words ask for the width of
+            // their widest word, so that none has to be cut, and for `wordsFloor` at least; they
+            // wrap in whatever they get. With less than that left, the row without the band is used.
+            .frame(minWidth: art ? wordsFloor : nil, maxWidth: .infinity, alignment: .leading)
             // A sign, not text: it keeps its size inside the circle at every text size.
             Image(systemName: "play.fill")
                 .font(.system(size: 15, weight: .bold))
@@ -392,4 +455,5 @@ struct SongStageBanner: View {
                 .accessibilityHidden(true)
         }
     }
+
 }

@@ -9,12 +9,23 @@ struct PixelBandView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The part of the picture, around its middle, that holds the whole band: the bass player reaches
+    /// 91 columns left of the middle and the keyboard 94 right of it, and the stage is 78 rows tall.
+    nonisolated static let bandSize = (columns: 192, rows: 84)
+
+    /// The side, in points, of one pixel of the picture in a view of this size. Always a whole number
+    /// of device pixels, so the picture stays crisp: a view shows more or less of the picture rather
+    /// than the same part at an uneven scale.
+    nonisolated static func pixel(in size: CGSize, displayScale: CGFloat) -> CGFloat {
+        let ideal = max(size.width / 480, min(size.height / 78, size.width / 138))
+        return max(1, (ideal * displayScale).rounded()) / displayScale
+    }
+
     var body: some View {
         let art = take == 2 ? BandArt.moonlight : BandArt.sunset
         Canvas(opaque: true) { context, size in
             guard size.width > 0, size.height > 0 else { return }
-            let ideal = max(size.width / 480, min(size.height / 78, size.width / 138))
-            let pixel = max(1, (ideal * displayScale).rounded()) / displayScale
+            let pixel = Self.pixel(in: size, displayScale: displayScale)
             let mid = (size.width / 2 * displayScale).rounded() / displayScale
             let top = ((size.height - 78 * pixel) / 2 * displayScale).rounded() / displayScale
             func frame(_ x: Int, _ y: Int, _ width: Int, _ height: Int) -> CGRect {

@@ -22,6 +22,8 @@ struct RudimentNotation: View {
                 .frame(minHeight: takesOffer ? 160 : nil, maxHeight: takesOffer ? .infinity : nil)
         case .staff:
             StaffNotationView(rudiment: rudiment, flipped: controller.flipped, playheadTick: playheadTick, large: large)
+                // The screenshot script takes the staff by this, and nothing else by mistake.
+                .accessibilityIdentifier("notation-staff")
         case .sticking:
             NotationView(rudiment: rudiment, flipped: controller.flipped, playheadTick: playheadTick,
                          blinkBeats: controller.settings.visualBlink, large: large)
